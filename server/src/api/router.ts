@@ -42,9 +42,8 @@ import {
 } from '../auth.js'
 import { joinAllHands, onboardStarterAgents, seedMemberDms } from '../onboardCompany.js'
 import {
-  type Provider, providerEnabled, createState, consumeState, isWebOAuthProvider, WEB_OAUTH_PROVIDERS,
-  authorizeUrl, handleCallback, errorUrl, publicSignInError, returnUrlAllowed,
-} from '../oauth.js'
+  PasswordAuthError, changePassword, loginWithPassword, registerWithPassword,
+} from '../password-auth.js'
 import { adminRouter } from './admin-router.js'
 import { isWaitlistEnabled } from '../admin.js'
 import { ogPreview, OgError } from '../og.js'
@@ -751,133 +750,76 @@ api.get('/metrics', async (req, res) => {
   res.send(renderProm())
 })
 
-/* ============== Auth — OAuth only (Google + GitHub) ============== */
+/* ============== Auth — email + password (self-hosted) ============== */
 
-/** 302 to the provider's consent screen. State is opaque to the client —
- *  we mint it server-side, save to Redis (5min TTL), and verify on the
- *  callback to defend against CSRF + cross-provider mixups.
- *
- *  `?return=<url>` is the post-callback redirect target. Must startsWith
- *  one of CUMORA_AUTH_RETURN_ALLOWLIST entries; otherwise rejected so we
- *  can't be turned into an open redirect. Omit to use AUTH_DONE_URL. */
-/** Which browser sign-in providers this deployment actually has credentials
- *  for. The sign-in screens use it to avoid offering a button that can only
- *  503 — GitLab is opt-in (and points at whichever instance the operator
- *  configured), so most deployments will not have it. */
+/** Shared error → JSON mapping for the password endpoints. Known
+ *  PasswordAuthError instances keep their status + message; anything else is
+ *  logged and collapsed to a generic 500 so internal details never reach the
+ *  client. */
+async function respondPasswordAuth(
+  req: Request & AuthedRequest,
+  res: Response,
+  run: () => Promise<unknown>,
+): Promise<void> {
+  try {
+    const body = await run()
+    res.json(body)
+  } catch (e) {
+    if (e instanceof PasswordAuthError) {
+      res.status(e.status).json({ error: e.message, ...(e.extra ?? {}) })
+      return
+    }
+    console.error('[auth] unexpected error', e)
+    res.status(500).json({ error: 'internal server error' })
+  }
+}
+
+function requestIp(req: Request): string | null {
+  return req.socket.remoteAddress ?? null
+}
+
+function requestUserAgent(req: Request): string | null {
+  return (req.headers['user-agent'] as string | undefined) ?? null
+}
+
 api.get('/auth/providers', safe(async (_req, res) => {
-  res.json({ providers: [...WEB_OAUTH_PROVIDERS].filter((p) => providerEnabled(p as Provider)) })
+  // Password-only deployment: the sign-in screen has no OAuth buttons to
+  // conditionally show. Keep the endpoint so older clients do not 404.
+  res.json({ providers: [], methods: ['password'] })
 }))
 
-api.get('/auth/start/:provider', safe(async (req, res) => {
-  const provider = req.params.provider as Provider
-  if (!isWebOAuthProvider(provider)) {
-    res.status(404).json({ error: 'unknown provider' }); return
-  }
-  if (!providerEnabled(provider)) {
-    res.status(503).json({ error: `${provider} oauth not configured` }); return
-  }
-  const returnUrlRaw = typeof req.query.return === 'string' ? req.query.return : ''
-  let returnUrl: string | null = null
-  if (returnUrlRaw) {
-    if (!returnUrlAllowed(returnUrlRaw)) {
-      res.status(400).json({ error: 'return URL not allowed' }); return
-    }
-    returnUrl = returnUrlRaw
-  }
-  // The invite-onboarding flow sends `?invite=<token>` when sign-in
-  // started from /invite/<token>. completeFlow uses this to skip
-  // auto-creating a personal workspace for net-new users.
-  const inviteRaw = typeof req.query.invite === 'string' ? req.query.invite : ''
-  const inviteToken = inviteRaw && inviteRaw.length >= 8 && inviteRaw.length <= 200 ? inviteRaw : null
-  const state = await createState(provider, returnUrl, inviteToken)
-  res.redirect(authorizeUrl(provider, state))
+api.post('/auth/register', safe(async (req, res) => {
+  const body = (req.body ?? {}) as { email?: unknown; password?: unknown; displayName?: unknown; inviteToken?: unknown }
+  await respondPasswordAuth(req, res, () => registerWithPassword({
+    email: body.email,
+    password: body.password,
+    displayName: body.displayName,
+    inviteToken: body.inviteToken,
+    ip: requestIp(req),
+    userAgent: requestUserAgent(req),
+  }))
 }))
 
-/** Provider redirects here after consent. We trade the auth code for a
- *  session and 302 to the saved return URL (or AUTH_DONE_URL default) with
- *  `#token=...&companyId=...` on the fragment (never in the query / log).
- *  On failure we 302 to the same target with `#error=...`. */
-api.get('/auth/callback/:provider', safe(async (req, res) => {
-  const provider = req.params.provider as Provider
-  if (!isWebOAuthProvider(provider)) {
-    res.status(404).json({ error: 'unknown provider' }); return
-  }
-  const code = typeof req.query.code === 'string' ? req.query.code : ''
-  const state = typeof req.query.state === 'string' ? req.query.state : ''
-  if (!code || !state) {
-    res.redirect(errorUrl(null, 'missing_code_or_state')); return
-  }
-  const ip = req.socket.remoteAddress ?? null
-  const ua = (req.headers['user-agent'] as string | undefined) ?? null
-  // `claimed` is read in the catch block below, so it has to be declared
-  // outside the try — consumeState() itself can throw (e.g. a Redis
-  // hiccup) and previously did so *before* this try started, escaping to
-  // the router's generic unhandled-error page instead of the same
-  // graceful #error= redirect every other failure in this flow gets.
-  let claimed: Awaited<ReturnType<typeof consumeState>> = null
-  try {
-    claimed = await consumeState(state)
-    if (!claimed || claimed.provider !== provider) {
-      res.redirect(errorUrl(null, 'bad_state')); return
-    }
-    const url = await handleCallback({
-      provider, code, returnUrl: claimed.returnUrl, ip, userAgent: ua,
-      inviteToken: claimed.inviteToken,
-    })
-    res.redirect(url)
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e)
-    console.warn(`[auth] ${provider} callback failed:`, msg)
-    await audit({ kind: 'login_failed', ip, userAgent: ua, detail: { provider, error: msg } })
-    // The redirect carries only what we WROTE for the user to read. Everything
-    // else — a Postgres transaction error, a provider's raw token-endpoint
-    // body, a DNS failure — becomes a fixed code. The full text is already on
-    // the line above and in the audit row, so nothing is lost for diagnosis;
-    // what changes is that it stops being rendered on the sign-in screen and
-    // parked in the browser's address bar and history (#102).
-    res.redirect(errorUrl(claimed?.returnUrl ?? null, publicSignInError(e).slice(0, 120)))
-  }
+api.post('/auth/login', safe(async (req, res) => {
+  const body = (req.body ?? {}) as { email?: unknown; password?: unknown }
+  await respondPasswordAuth(req, res, () => loginWithPassword({
+    email: body.email,
+    password: body.password,
+    ip: requestIp(req),
+    userAgent: requestUserAgent(req),
+  }))
 }))
 
-/** Native Sign in with Apple — the iOS app finished the
- *  ASAuthorization flow on-device and POSTs the resulting
- *  `identity_token` here. We verify the JWT, find-or-create, and
- *  return the session token as JSON (no browser redirect). */
-api.post('/auth/apple/native', safe(async (req, res) => {
-  const { handleAppleNativeSignIn, WaitlistedError, SuspendedError } = await import('../oauth.js')
-  const body = (req.body ?? {}) as {
-    identityToken?: unknown; name?: unknown; inviteToken?: unknown
-  }
-  const identityToken = typeof body.identityToken === 'string' ? body.identityToken : ''
-  if (!identityToken) { res.status(400).json({ error: 'identityToken required' }); return }
-  const fallbackName = typeof body.name === 'string' ? body.name : null
-  const inviteToken = typeof body.inviteToken === 'string' ? body.inviteToken : null
-  const ip = req.socket.remoteAddress ?? null
-  const ua = (req.headers['user-agent'] as string | undefined) ?? null
-  try {
-    const r = await handleAppleNativeSignIn({
-      identityToken,
-      fallbackName,
-      // Only our bundle id is accepted. If we later ship an Android
-      // app or web SIWA fallback they'll get distinct audiences.
-      audiences: ['io.cumora.app'],
-      inviteToken,
-      ip, userAgent: ua,
-    })
-    res.json({
-      token: r.token,
-      user: { id: r.userId, email: r.email, displayName: r.displayName },
-      companyId: r.companyId,
-    })
-  } catch (e) {
-    if (e instanceof WaitlistedError) { res.status(403).json({ error: 'waitlisted', email: e.email }); return }
-    if (e instanceof SuspendedError) { res.status(403).json({ error: 'suspended', email: e.email, reason: e.reason }); return }
-    const msg = e instanceof Error ? e.message : String(e)
-    console.warn('[auth] apple native sign-in failed:', msg)
-    // Same rule as the browser callback: the app shows this string to the
-    // user, so it must be one we wrote.
-    res.status(400).json({ error: publicSignInError(e) })
-  }
+api.post('/auth/password', safe(async (req, res) => {
+  const userId = requireAuth(req)
+  const body = (req.body ?? {}) as { currentPassword?: unknown; newPassword?: unknown }
+  await respondPasswordAuth(req, res, () => changePassword({
+    userId,
+    currentPassword: body.currentPassword,
+    newPassword: body.newPassword,
+    ip: requestIp(req),
+    userAgent: requestUserAgent(req),
+  }))
 }))
 
 api.post('/auth/logout', safe(async (req, res) => {
@@ -1003,13 +945,14 @@ api.get('/auth/me', safe(async (req, res) => {
       WHERE cm.user_id = $1 ORDER BY cm.joined_at ASC`,
     [userId],
   )
-  // Surface which providers the user has linked. Useful in the settings UI
-  // for "add another login" affordance, and for the client to know whether
-  // it should offer disconnect on a single linked provider (no — that would
-  // strand the account).
+  // Password-only deployment: report the login method rather than linked
+  // OAuth identities. Accounts that still carry legacy user_identities rows
+  // (migrated from an upstream OAuth deployment) keep 'password' as their
+  // only method here.
   const { rows: idents } = await pool.query<{ provider: string }>(
     `SELECT provider FROM user_identities WHERE user_id = $1`, [userId],
   )
+  const providers = [...new Set(['password', ...idents.map((r) => r.provider)])]
   res.json({
     user: {
       id: rows[0].id,
@@ -1017,7 +960,7 @@ api.get('/auth/me', safe(async (req, res) => {
       name: rows[0].display_name,
       emailVerified: rows[0].email_verified_at !== null,
       isAdmin: rows[0].is_admin,
-      providers: idents.map((r) => r.provider),
+      providers,
     },
     companies,
     activeCompanyId: companies[0]?.id ?? null,

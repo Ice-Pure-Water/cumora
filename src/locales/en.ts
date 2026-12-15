@@ -62,19 +62,24 @@ export const en = {
   // ─── sign-in ──────────────────────────────────────────────────────
   'auth.welcome': 'Welcome to cumora',
   'auth.signInToContinue': 'Sign in to continue',
-  'auth.continueWithApple': 'Continue with Apple',
-  'auth.continueWithGoogle': 'Continue with Google',
-  'auth.continueWithGithub': 'Continue with GitHub',
-  'auth.continueWithGitlab': 'Continue with GitLab',
   'auth.signInToAccept': 'Sign in to accept this invite',
-  // Local email + password — self-hosted servers with no OAuth provider.
+  'auth.email': 'Email',
+  'auth.password': 'Password',
+  'auth.passwordPlaceholder': 'At least 8 characters',
+  'auth.passwordHint': 'At least 8 characters. Long passphrases are welcome.',
+  'auth.displayName': 'Display name (optional)',
+  'auth.displayNamePlaceholder': 'How teammates see you',
+  'auth.signIn': 'Sign in',
+  'auth.signUp': 'Create account',
+  'auth.creatingAccount': 'Creating account…',
+  'auth.needAccount': "Don't have an account?",
+  'auth.haveAccount': 'Already have an account?',
   // ─── web landing (app.cumora.ai) ──────────────────────────────────
   'web.desktopApp': 'Cumora is a desktop app',
   'web.desktopAppSub': "Sign in to join, or open the desktop app if it's already installed",
   'auth.signingIn': 'Signing in…',
   'auth.redirecting': 'Redirecting…',
   'auth.noTokenReturned': 'Sign-in completed but no token was returned.',
-  'auth.providerNote': "We use your provider only to verify it's you — no posting, no scope creep.",
   'auth.apiServer': 'API server',
   'auth.sameOrigin': 'same-origin (Vite proxy / static)',
   'auth.clearOverride': 'Clear override (use build default)',
@@ -1695,7 +1700,6 @@ export const en = {
   'web.signOut': 'Sign out',
   'web.onlyDesktopNote': 'Cumora only runs as a desktop app \u2014 open it or install it to continue.',
   'web.or': 'or',
-  'web.providerNote2': 'We use your provider only to verify it\u2019s you \u2014 no posting, no scope creep.',
 
   // ─── mobile whispers (observer / private threads) ──────────────────
   'mwhisp.title': 'Whispers',

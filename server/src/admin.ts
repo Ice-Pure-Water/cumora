@@ -9,10 +9,10 @@
  *   2. Settings k/v read/write. The two keys we care about today are
  *      `waitlist_enabled` and `signups_paused`; the row shape is
  *      generic so adding a third toggle is free.
- *   3. Waitlist approve flow. An admin click here has to do everything
- *      oauth.ts Path C does (user row + identity link + company +
- *      starter agents + sub2api provisioning) PLUS delete the waitlist
- *      row — wrapped so we never half-promote a user.
+ *   3. Waitlist approve flow. An admin click here creates the user row +
+ *      personal company + sub2api account (the same shape as password
+ *      signup in password-auth.ts) PLUS deletes the waitlist row — wrapped
+ *      so we never half-promote a user.
  *
  * Auth boundary: `requireAdmin` is the only thing routes call; it relies
  * on `requireAuth` having already attached a userId. Returns the userId
@@ -26,7 +26,6 @@ import { audit, gravatarUrlForEmail } from './auth.js'
 import { onboardStarterAgents, joinAllHands } from './onboardCompany.js'
 import { companyTier } from './tier.js'
 import { ensureCloudComputer, cloudComputerId } from './agents/computer/registry.js'
-import { mirrorAvatar } from './oauth.js'
 import { insertPersonalWorkspace } from './personal-workspace.js'
 import { provisionUser as provisionSub2apiUser, sub2apiConfigured, setUserTier } from './sub2api.js'
 import { formatAddress, mintMessageId, sendViaProvider } from './email.js'
@@ -554,12 +553,12 @@ export async function approveWaitlist(waitlistId: string, decidedBy: string): Pr
       )
     }
 
-    // Mirror the provider avatar to our CDN and stamp users.avatar_url so
-    // any later invite-accept into a second workspace reuses the same
-    // face instead of falling back to a gravatar identicon (the
-    // invite-avatar bug fixed in oauth.ts Path C — duplicated here).
-    const mirroredAvatar = await mirrorAvatar(userId, row.avatar_url)
-    const avatar = mirroredAvatar ?? gravatarUrlForEmail(row.email)
+    // Waitlist rows created during the OAuth era may carry a provider
+    // avatar URL; keep it as-is when it is already reachable, otherwise
+    // fall back to Gravatar so every workspace this user later joins gets
+    // one face. No server-side mirroring (that lived in the removed OAuth
+    // module).
+    const avatar = row.avatar_url ?? gravatarUrlForEmail(row.email)
     await client.query(`UPDATE users SET avatar_url = $1 WHERE id = $2`, [avatar, userId])
 
     if (companyId) {

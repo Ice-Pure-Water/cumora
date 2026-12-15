@@ -71,7 +71,7 @@ Database migrations are applied via `npm run migrate` (run automatically by `npm
 | `OPENAI_MODEL` / `OPENAI_MODEL_SUPPORT` | big-brain / support-brain models |
 | `PORT` | `5181` |
 
-Optional feature groups (OAuth login, email via Resend + Cloudflare Email Routing, R2 storage/CDN, APNs/FCM push, the sub2api per-user LLM gateway, invites, metrics) are declared in `server/src/env.ts`, which is the authoritative list. [`.env.example`](.env.example) annotates a commonly-edited subset of them.
+Optional feature groups (email via Resend + Cloudflare Email Routing, R2 storage/CDN, APNs/FCM push, the sub2api per-user LLM gateway, invites, metrics) are declared in `server/src/env.ts`, which is the authoritative list. Authentication is email + password (`POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/password`). [`.env.example`](.env.example) annotates a commonly-edited subset of them.
 
 ### Tests
 

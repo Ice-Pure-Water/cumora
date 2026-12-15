@@ -26,8 +26,6 @@ import {
 } from '@/components/InviteAcceptScreen'
 import { UpdateBanner, UpdaterDialog } from '@/components/UpdaterDialog'
 import { AdminApp } from '@/admin/AdminApp'
-import { WaitlistConfirmedScreen, consumeWaitlistFragment } from '@/admin/WaitlistConfirmedScreen'
-import { SuspendedScreen, consumeSuspendedFragment } from '@/admin/SuspendedScreen'
 import { NoWorkspaceScreen } from '@/components/NoWorkspaceScreen'
 import { WorkspaceSessionBridge } from '@/components/WorkspaceSessionBridge'
 import '@/admin/admin.css'
@@ -209,20 +207,6 @@ export function App() {
 }
 
 function MainApp() {
-  // Waitlist landing — handleCallback redirects here with `#waitlist=1`
-  // when a brand-new OAuth visitor hit the gate. Consume the fragment
-  // once so refresh doesn't pin them on this screen forever. State is
-  // read-only — the screen's dismiss button calls location.reload() to
-  // fall back into the normal flow.
-  const [waitlist] = useState<{ email: string | null } | null>(() => consumeWaitlistFragment())
-  // Suspension landing — handleCallback redirects here with
-  // `#suspended=1&email=...&reason=...` when a returning user whose
-  // account is currently suspended finishes OAuth. Same consume-once
-  // semantics as the waitlist screen.
-  const [suspended] = useState<{ email: string | null; reason: string | null } | null>(
-    () => consumeSuspendedFragment(),
-  )
-
   // Force AuthedApp to remount when the user logs in/out OR switches between
   // companies — every store keys off the active tenant, so a clean remount is
   // the simplest way to reload all data without stale rows leaking across.
@@ -231,12 +215,9 @@ function MainApp() {
 
   // Invite-link handling — runs BEFORE the rest of the shell so the
   // accept page is the user's first impression when they open a link. The
-  // token can ride in via URL (fresh click) or localStorage (resumed
-  // after an OAuth round-trip). The state is unset on done so the user
-  // lands in the freshly-joined workspace. We do NOT support cumora://
-  // deep links: invite URLs are always https://<web>/invite/<token>, so
-  // the OS hands them to the default browser — Electron picks up the new
-  // workspace on its next /auth/me refresh.
+  // token can ride in via URL (fresh click) or localStorage (persisted by a
+  // previous visit / desktop deep link). The state is unset on done so the
+  // user lands in the freshly-joined workspace.
   const [inviteToken, setInviteToken] = useState<string | null>(() => {
     const fromUrl = consumeInviteFromUrl()
     if (fromUrl) {
@@ -248,17 +229,9 @@ function MainApp() {
     return getPendingInvite()
   })
 
-  if (waitlist) {
-    return <WaitlistConfirmedScreen email={waitlist.email} />
-  }
-
-  if (suspended) {
-    return <SuspendedScreen email={suspended.email} reason={suspended.reason} />
-  }
-
   // Admin panel runs in its own shell — different sidebar, different
   // routes, no chat stores. It still goes through AuthGate so the user
-  // signs in via the same OAuth flow before reaching it.
+  // signs in before reaching it.
   if (isAdminContext()) {
     return (
       <AuthGate>
@@ -283,10 +256,9 @@ function MainApp() {
     )
   }
 
-  // Public web client (app.cumora.ai) — Cumora ships only as a desktop
-  // app; the web surface is intentionally limited to OAuth sign-in, the
-  // waitlist verdict (handled above), and a cumora:// hand-off. The full
-  // chat shell below is reserved for Electron.
+  // Public web client (app.cumora.ai) — Cumora ships first as a desktop
+  // app; the web surface is intentionally limited to password sign-in and a
+  // cumora:// hand-off. The full chat shell below is reserved for Electron.
   if (isWebAppHost) {
     return (
       <ErrorBoundary>

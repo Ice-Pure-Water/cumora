@@ -280,58 +280,17 @@ export const env = {
   CORS_ORIGINS: (process.env.CUMORA_CORS_ORIGINS ?? '')
     .split(',').map((s) => s.trim()).filter(Boolean),
   /**
-   * OAuth providers (Google + GitHub). Set the four creds below + the two
-   * URLs to enable. The callback URL must match the redirect registered with
-   * the provider; the done URL is where we 302 the browser after creating
-   * the session, with `#token=<bearer>&companyId=<id>` on the fragment so the
-   * renderer can pick it up without it landing in server access logs.
+   * Public URL of the web app. Used to build the public face of company
+   * invitation links (`<base>/invite/<token>`) and the sign-in link in
+   * welcome emails. Defaults to the local Vite renderer.
    */
-  GOOGLE_CLIENT_ID:     process.env.GOOGLE_CLIENT_ID     ?? '',
-  GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET ?? '',
-  GITHUB_CLIENT_ID:     process.env.GITHUB_CLIENT_ID     ?? '',
-  GITHUB_CLIENT_SECRET: process.env.GITHUB_CLIENT_SECRET ?? '',
-  GITLAB_CLIENT_ID:     process.env.GITLAB_CLIENT_ID     ?? '',
-  GITLAB_CLIENT_SECRET: process.env.GITLAB_CLIENT_SECRET ?? '',
-  /** Which GitLab to talk to. Defaults to gitlab.com; point it at a
-   *  self-managed instance (https://gitlab.example.com) to sign in against
-   *  that one instead. Whatever you set here is TRUSTED to attest its users'
-   *  email ownership — the same trust Google and GitHub get — because a
-   *  verified email is what lets sign-in link to an existing account. */
-  GITLAB_BASE_URL: (process.env.GITLAB_BASE_URL ?? 'https://gitlab.com').replace(/\/+$/, ''),
-  /** Public origin this server is reachable at. Used to construct the
-   *  per-provider redirect_uri that we hand to Google / GitHub at flow
-   *  start. Defaults to http://localhost:5181 for local dev. In prod
-   *  set CUMORA_PUBLIC_ORIGIN=https://api.cumora.ai. */
-  PUBLIC_ORIGIN: (process.env.CUMORA_PUBLIC_ORIGIN ?? 'http://localhost:5181').replace(/\/+$/, ''),
-  /** Default URL the server 302s to after a successful OAuth callback,
-   *  with `#token=...&companyId=...` appended. Used when the client
-   *  didn't pass `?return=` at flow start. For dev (Vite) point at
-   *  http://localhost:5173/; for packaged Electron the client passes
-   *  cumora://auth at start time and the server picks that. */
   AUTH_DONE_URL: process.env.CUMORA_AUTH_DONE_URL ?? 'http://localhost:5173/',
-  /** Allow-list of return URLs the client may pass via /auth/start
-   *  `?return=...`. Without this we'd have an open-redirect: any
-   *  attacker could craft a malicious provider-callback chain that
-   *  delivers the user's token to a foreign origin. A return URL is
-   *  accepted iff it startsWith one of these prefixes. Comma-separated.
-   *  Common values:
-   *    cumora://auth                       (packaged Electron deep link)
-   *    http://localhost:5173/              (Vite dev renderer)
-   *    http://localhost:5180/              (Electron dev renderer)
-   *    https://app.cumora.ai/              (future web client)
-   */
-  AUTH_RETURN_ALLOWLIST: (process.env.CUMORA_AUTH_RETURN_ALLOWLIST ?? '')
-    .split(',').map((s) => s.trim()).filter(Boolean),
   /** Base URL used to build the public face of company invitation links
-   *  (`<base>/invite/<token>`). When unset we fall back to AUTH_DONE_URL —
-   *  already prod-correct for the OAuth flow (https://app.cumora.ai on the
-   *  web, cumora://auth in packaged Electron which gets rewritten to
-   *  cumora://invite/<token>). Set this only if the invite-acceptance flow
-   *  lives on a different origin than the OAuth redirect. */
+   *  (`<base>/invite/<token>`). When unset we fall back to AUTH_DONE_URL. */
   INVITE_BASE_URL: process.env.CUMORA_INVITE_BASE_URL ?? '',
   /**
-   * sub2api LLM quota gateway. When SUB2API_ADMIN_KEY is set, OAuth
-   * signup provisions a per-user sub2api account + API key, and every
+   * sub2api LLM quota gateway. When SUB2API_ADMIN_KEY is set, signup
+   * provisions a per-user sub2api account + API key, and every
    * LLM client uses that user's key + the sub2api OpenAI-compatible
    * endpoint. Without the admin key we fall back to the legacy single
    * OPENAI_API_KEY path (no per-user quotas).
