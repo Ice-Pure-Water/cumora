@@ -25,6 +25,7 @@ import { enqueueWorkspaceCleanup, nudgeWorkspaceCleanupWorker } from '../workspa
 import { collectDocumentStorageKeys, evictDocumentRoom } from '../documents/rooms.js'
 import { createPoll, castVote, closePoll, PollError } from '../polls.js'
 import { env } from '../env.js'
+import { serverModelDefaults } from '../model-config.js'
 import { publicBodyParserError } from '../body-parser-errors.js'
 import { startConvene } from '../agents/convene.js'
 import { ensureDirectConversation } from '../agents/private_chat.js'
@@ -2866,7 +2867,7 @@ async function inferAgentGender(args: {
       extras: { agentName: name, role: role.slice(0, 60) },
     })
     const r = await client.responses.create({
-      model: env.OPENAI_MODEL_SUPPORT,
+      model: serverModelDefaults().models.support,
       // Lean STRONGLY COMMITTAL toward feminine/masculine. The androgynous
       // branch's pools (short hair + menswear) drift the output toward a
       // butch register the project doesn't want, so reserve androgynous for
@@ -3334,7 +3335,7 @@ export async function generateAndPersistAvatar(args: {
     extras: { gender, kind: a.kind },
   })
   const r = await client.images.generate({
-    model: env.OPENAI_IMAGE_MODEL,
+    model: serverModelDefaults().models.image,
     prompt,
     size: '1024x1024',
     n: 1,

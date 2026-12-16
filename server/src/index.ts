@@ -36,6 +36,7 @@ import { notifyAlert } from './alerting.js'
 import { startShippingMaintenance } from './shipping-maintenance.js'
 import { startRealtimeOutboxWorker, stopRealtimeOutboxWorker } from './realtime-outbox.js'
 import { startWorkspaceCleanupWorker, stopWorkspaceCleanupWorker } from './workspace-cleanup.js'
+import { initializeModelSettings, serverModelDefaults } from './model-config.js'
 
 const BOOT_BACKFILL_LOCK_KEY = 7_643_178_926_532n
 
@@ -63,6 +64,7 @@ async function runBootBackfill(): Promise<void> {
 
 async function main() {
   const schemaVersion = await verifySchemaWithBootRetry()
+  await initializeModelSettings()
   console.log(`[boot] schema version ${schemaVersion} is compatible`)
 
   // In local-storage mode the uploads dir backs the /uploads/ static handler
@@ -229,7 +231,8 @@ async function main() {
   bootDocumentBus()
 
   server.listen(env.PORT, () => {
-    console.log(`[boot] cumora server :${env.PORT} · instance ${env.INSTANCE_ID} · model ${env.OPENAI_MODEL}`)
+    const models = serverModelDefaults()
+    console.log(`[boot] cumora server :${env.PORT} · instance ${env.INSTANCE_ID} · model ${models.models.agent}`)
   })
 
   // Seed and backfill after listen. They used to run first, so a rollout

@@ -16,6 +16,12 @@
  */
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import { pool } from '../db/pool.js'
+import {
+  publicServerModelSettings,
+  resetServerModelSettings,
+  saveServerModelSettings,
+  testServerProviderConnection,
+} from '../model-config.js'
 import { gravatarUrlForEmail, type AuthedRequest } from '../auth.js'
 import {
   requireAdmin, HttpError,
@@ -93,6 +99,40 @@ adminRouter.put('/settings', safe(async (req, res) => {
   if (updates.length === 0) throw new HttpError(400, 'no settings to update')
   for (const [k, v] of updates) await setSetting(k, v, uid)
   res.json(await getSettings())
+}))
+
+/* ============== Server model provider ============== */
+
+adminRouter.get('/model-config', safe(async (req, res) => {
+  await requireAdmin(req)
+  res.json(await publicServerModelSettings())
+}))
+
+adminRouter.put('/model-config', safe(async (req, res) => {
+  const updatedBy = await requireAdmin(req)
+  try {
+    res.json(await saveServerModelSettings({
+      ...((req.body ?? {}) as Omit<Parameters<typeof saveServerModelSettings>[0], 'updatedBy'>),
+      updatedBy,
+    }))
+  } catch (error) {
+    throw new HttpError(400, error instanceof Error ? error.message : 'invalid model configuration')
+  }
+}))
+
+adminRouter.post('/model-config/test', safe(async (req, res) => {
+  await requireAdmin(req)
+  try {
+    res.json(await testServerProviderConnection())
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'provider connection failed'
+    res.status(502).json({ error: message.slice(0, 240) })
+  }
+}))
+
+adminRouter.delete('/model-config', safe(async (req, res) => {
+  await requireAdmin(req)
+  res.json(await resetServerModelSettings())
 }))
 
 /* ============== Users ============== */

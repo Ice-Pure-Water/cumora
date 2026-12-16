@@ -22,9 +22,10 @@ import { adminApi, type AdminStats } from './api'
 import { UsersPage } from './UsersPage'
 import { WaitlistPage } from './WaitlistPage'
 import { SettingsPage } from './SettingsPage'
+import { ModelsPage } from './ModelsPage'
 import { ObservabilityPage } from './ObservabilityPage'
 
-type Route = 'users' | 'waitlist' | 'settings' | 'observability'
+type Route = 'users' | 'waitlist' | 'settings' | 'models' | 'observability'
 
 /** Empty string on admin.cumora.ai, `/admin` on localhost dev. Kept as
  *  a function (not a constant) so tests / SSR don't crash on a missing
@@ -42,6 +43,7 @@ function parseRoute(): Route {
   rest = rest.replace(/^\/+/, '').replace(/\/+$/, '')
   if (rest.startsWith('waitlist')) return 'waitlist'
   if (rest.startsWith('settings')) return 'settings'
+  if (rest.startsWith('models')) return 'models'
   if (rest.startsWith('observability')) return 'observability'
   return 'users'
 }
@@ -129,6 +131,7 @@ export function AdminApp() {
           <NavLink current={route} target="users"         label={t('admin.users')}         badge={stats?.users.total} />
           <NavLink current={route} target="waitlist"      label={t('admin.waitlist')}      badge={stats?.waitlist.pending || undefined} highlight={!!stats?.waitlist.pending} />
           <NavLink current={route} target="observability" label={t('admin.observability')} />
+          <NavLink current={route} target="models"        label={t('admin.models')} />
           <NavLink current={route} target="settings"      label={t('admin.settings')} />
         </nav>
         <div className="admin-sidebar-foot">
@@ -142,6 +145,7 @@ export function AdminApp() {
           void adminApi.stats().then(setStats).catch(() => {})
         }} />}
         {route === 'observability' && <ObservabilityPage />}
+        {route === 'models'        && <ModelsPage />}
         {route === 'settings'      && <SettingsPage />}
       </main>
     </div>

@@ -31,7 +31,7 @@ still run Node 20 while CI validates Node 24; those are different runtimes.
 
 ```bash
 createdb -h localhost cumora
-export OPENAI_API_KEY=sk-...        # the only hard-required env var
+# OPENAI_API_KEY=sk-...            # optional; or configure Admin → Models
 
 npm run setup                     # root + email-gate + r2-gate dependencies
 npm run dev:all                     # Vite renderer on :5180 + API server on :5181

@@ -43,6 +43,7 @@
 import OpenAI from 'openai'
 import { pool } from './db/pool.js'
 import { env } from './env.js'
+import { runtimeServerModelSettings } from './model-config.js'
 import { isNovitaModel, novitaResponsesShim } from './novita.js'
 import { isOrcaRouterModel, orcarouterResponsesCreate } from './orcarouter.js'
 import { sub2apiConfigured, sub2apiOpenAIBaseURL } from './sub2api.js'
@@ -157,8 +158,8 @@ function withProviderRouting(client: OpenAI): OpenAI {
  *  Always returns a working client — never throws on lookup failure. */
 export async function getLlmClient(tenant: string | null): Promise<OpenAI> {
   if (testLlmOverride) return testLlmOverride(tenant)
-  // No tenant context → legacy.
-  if (!tenant || !sub2apiConfigured()) return withProviderRouting(legacyClient())
+  // No tenant context → configured server provider / environment fallback.
+  if (!tenant || !sub2apiConfigured()) return withProviderRouting(await legacyClient())
 
   const cached = cache.get(tenant)
   if (cached && Date.now() - cached.mintedAt < CACHE_TTL_MS) {
@@ -178,7 +179,7 @@ export async function getLlmClient(tenant: string | null): Promise<OpenAI> {
       // Tenant exists but owner hasn't been provisioned in sub2api yet.
       // Cache the legacy fallback briefly so we don't re-query on every
       // hop, but with a short TTL so the next backfill picks up quickly.
-      const c = legacyClient()
+      const c = await legacyClient()
       cache.set(tenant, { client: c, key: 'legacy', mintedAt: Date.now() })
       return withProviderRouting(c)
     }
@@ -192,7 +193,7 @@ export async function getLlmClient(tenant: string | null): Promise<OpenAI> {
     return withProviderRouting(c)
   } catch (e) {
     console.warn(`[llm] tenant ${tenant} client lookup failed; legacy fallback`, e instanceof Error ? e.message : e)
-    return withProviderRouting(legacyClient())
+    return withProviderRouting(await legacyClient())
   }
 }
 
@@ -202,12 +203,23 @@ export function invalidateLlmClient(tenant: string): void {
   cache.delete(tenant)
 }
 
-let _legacy: OpenAI | null = null
-function legacyClient(): OpenAI {
-  if (!_legacy) _legacy = new OpenAI({
-    apiKey: env.OPENAI_API_KEY,
-    maxRetries: SDK_MAX_RETRIES,
-    timeout: SDK_TIMEOUT_MS,
-  })
-  return _legacy
+let _legacy: { client: OpenAI; key: string } | null = null
+async function legacyClient(): Promise<OpenAI> {
+  const settings = await runtimeServerModelSettings()
+  if (!settings.apiKey) {
+    throw new Error('server model provider is not configured; open Admin → Models and add an API key')
+  }
+  const key = `${settings.apiKey}\u0000${settings.baseUrl}`
+  if (!_legacy || _legacy.key !== key) {
+    _legacy = {
+      key,
+      client: new OpenAI({
+        apiKey: settings.apiKey,
+        ...(settings.baseUrl ? { baseURL: settings.baseUrl } : {}),
+        maxRetries: SDK_MAX_RETRIES,
+        timeout: SDK_TIMEOUT_MS,
+      }),
+    }
+  }
+  return _legacy.client
 }

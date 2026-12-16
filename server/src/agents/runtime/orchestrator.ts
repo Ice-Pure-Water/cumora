@@ -26,6 +26,7 @@ import { notifyAlert } from '../../alerting.js'
 import { Semaphore } from '../../concurrency.js'
 import { pool } from '../../db/pool.js'
 import { env } from '../../env.js'
+import { runtimeServerModelSettings } from '../../model-config.js'
 import { sub2apiConfigured, sub2apiOpenAIBaseURL } from '../../sub2api.js'
 import {
   type AgentHostResolution,
@@ -298,6 +299,7 @@ function podManifest(args: {
    *  Used to route per-agent LLM traffic through sub2api. The pod's
    *  pre-baked OpenAI SDK reads OPENAI_BASE_URL automatically. */
   openaiBaseUrl: string
+  models?: { agent: string; support: string; compaction: string; image: string; embedding: string }
   idleMs: number
   noWorkMs: number
 }): string {
@@ -425,6 +427,16 @@ ${indent(args.openaiKey)}
     - name: OPENAI_BASE_URL
       value: |-
 ${indent(args.openaiBaseUrl)}
+    - name: OPENAI_MODEL
+      value: ${yamlQuote(args.models?.agent ?? env.OPENAI_MODEL)}
+    - name: OPENAI_MODEL_SUPPORT
+      value: ${yamlQuote(args.models?.support ?? env.OPENAI_MODEL_SUPPORT)}
+    - name: OPENAI_COMPACTION_MODEL
+      value: ${yamlQuote(args.models?.compaction ?? env.OPENAI_COMPACTION_MODEL)}
+    - name: OPENAI_IMAGE_MODEL
+      value: ${yamlQuote(args.models?.image ?? env.OPENAI_IMAGE_MODEL)}
+    - name: OPENAI_EMBEDDING_MODEL
+      value: ${yamlQuote(args.models?.embedding ?? env.OPENAI_EMBEDDING_MODEL)}
   # Spot/Preemptible toleration: GKE Spot VM nodes are tainted
   # cloud.google.com/gke-spot=true:NoSchedule by default so cluster-
   # critical pods don't accidentally land on them. Agent pods are
@@ -1327,8 +1339,9 @@ async function ensurePodImpl(agentId: string): Promise<EnsurePodResult> {
   // in llm.ts but pods don't share memory with the server process —
   // we have to bake the resolved key into the manifest env at
   // pod-spawn time.
-  let resolvedKey = env.OPENAI_API_KEY
-  let resolvedBaseUrl = '' // empty → OpenAI SDK uses its default (api.openai.com/v1)
+  const serverModels = await runtimeServerModelSettings()
+  let resolvedKey = serverModels.apiKey
+  let resolvedBaseUrl = serverModels.baseUrl // empty → OpenAI SDK uses its default (api.openai.com/v1)
   if (sub2apiConfigured()) {
     try {
       const { rows } = await pool.query<{ sub2api_api_key: string | null }>(
@@ -1380,6 +1393,7 @@ async function ensurePodImpl(agentId: string): Promise<EnsurePodResult> {
     serverUrl: env.AGENT_RUNTIME_SERVER_URL,
     openaiKey: resolvedKey,
     openaiBaseUrl: resolvedBaseUrl,
+    models: serverModels.models,
     idleMs: env.AGENT_IDLE_MS,
     noWorkMs: env.AGENT_NO_WORK_MS,
   })

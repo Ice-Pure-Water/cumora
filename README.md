@@ -50,7 +50,8 @@ You need Postgres and Redis (Homebrew services are fine):
 
 ```bash
 createdb -h localhost cumora
-export OPENAI_API_KEY=sk-...
+# Optional when a server provider is configured in Admin → Models.
+# OPENAI_API_KEY=sk-...
 
 npm run setup          # install root + Email Worker dependencies
 npm run dev:all       # Vite renderer on :5180 + API server on :5181
@@ -62,7 +63,7 @@ Database migrations are applied via `npm run migrate` (run automatically by `npm
 
 ### Environment
 
-`OPENAI_API_KEY` is the only hard-required variable. Everything else has a sane local default or soft-disables when unset:
+Database, Redis and the agent runtime secret are required for a complete self-host. A server model key is optional at boot: configure it with `OPENAI_API_KEY` or in Admin → Models. Server-hosted model features need a configured provider; BYOA agents use their local engine accounts. Other optional features soft-disable when unset:
 
 | var | default |
 |-----|---------|

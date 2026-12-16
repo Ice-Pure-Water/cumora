@@ -1,5 +1,5 @@
 import type { ContextRow, InboxRow, PersonaRow, WorklogEntry } from './runtime/client.js'
-import { env } from '../env.js'
+import { supportModel } from './model-policy.js'
 import { getTrackedLlmClient } from './llm-ledger.js'
 import { inprocClient } from './runtime/inproc-client.js'
 import { buildTriageRequest, parseTriage, finalizeTriage, isRateLimited, type InboxTriageVerdict, type ClaimsByConvo } from './triage-core.js'
@@ -65,7 +65,7 @@ export async function classifyInboxTriage(args: {
 
   try {
     const r = await client.responses.create({
-      model: env.OPENAI_MODEL_SUPPORT,
+      model: supportModel(),
       instructions: req.instructions,
       input: req.input,
       text: { format: { type: 'json_object' } },
@@ -88,7 +88,7 @@ export async function classifyInboxTriage(args: {
         agentId: args.agentId,
         companyId: args.companyId,
         source: 'cloud',
-        model: env.OPENAI_MODEL_SUPPORT,
+        model: supportModel(),
         actionable: verdict.actionable,
         reason: verdict.reason,
         usage: usageFromOpenAI(r.usage),
@@ -167,7 +167,7 @@ export async function gateSyntheticWake(args: {
       extras: { kind: args.kind, persona: args.personaName },
     })
     const r = await client.responses.create({
-      model: env.OPENAI_MODEL_SUPPORT,
+      model: supportModel(),
       instructions,
       input,
       text: { format: { type: 'json_object' } },

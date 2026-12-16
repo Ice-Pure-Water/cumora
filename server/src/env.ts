@@ -34,7 +34,10 @@ export const env = {
   NODE_ENV: process.env.NODE_ENV ?? 'development',
   DATABASE_URL: required('DATABASE_URL', `postgres://${process.env.USER ?? 'postgres'}@localhost:5432/cumora`),
   REDIS_URL: required('REDIS_URL', 'redis://localhost:6379'),
-  OPENAI_API_KEY: required('OPENAI_API_KEY'),
+  OPENAI_API_KEY: process.env.OPENAI_API_KEY ?? '',
+  /** Optional OpenAI-compatible API base URL for the server model provider. */
+  OPENAI_BASE_URL: (process.env.OPENAI_BASE_URL ?? '').replace(/\/+$/, ''),
+  OPENAI_PROVIDER_NAME: process.env.OPENAI_PROVIDER_NAME ?? 'OpenAI-compatible provider',
   /**
    * "Brain" model — the agent's main reasoning loop and convene speech.
    * Default model used when an agent's `participants.model` is NULL.
@@ -112,6 +115,8 @@ export const env = {
   ALERT_DEDUPE_MS: Number(process.env.ALERT_DEDUPE_MS ?? 60_000),
   /** Image model for avatar generation. Override with OPENAI_IMAGE_MODEL. */
   OPENAI_IMAGE_MODEL: process.env.OPENAI_IMAGE_MODEL ?? 'gpt-image-2',
+  /** Embeddings model used for semantic memory retrieval. */
+  OPENAI_EMBEDDING_MODEL: process.env.OPENAI_EMBEDDING_MODEL ?? 'text-embedding-3-small',
   /** Background scanner cadence */
   SCANNER_INTERVAL_MS: Number(process.env.SCANNER_INTERVAL_MS ?? 90_000),
   /**

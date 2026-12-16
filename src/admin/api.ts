@@ -103,6 +103,21 @@ export interface AdminSettings {
   signups_paused: boolean
 }
 
+export interface AdminServerModelSettings {
+  providerName: string
+  baseUrl: string
+  models: {
+    agent: string
+    support: string
+    compaction: string
+    image: string
+    embedding: string
+  }
+  apiKeyConfigured: boolean
+  apiKeySource: 'environment' | 'database' | 'none'
+  source: 'environment' | 'database'
+}
+
 export interface AdminStats {
   users: { total: number; admins: number; tiers: { free: number; pro: number; max: number } }
   waitlist: { pending: number; approved: number; rejected: number }
@@ -295,6 +310,18 @@ export const adminApi = {
   settings: () => http<AdminSettings>('/settings'),
   setSettings: (patch: Partial<AdminSettings>) =>
     http<AdminSettings>('/settings', { method: 'PUT', body: JSON.stringify(patch) }),
+  modelConfig: () => http<AdminServerModelSettings>('/model-config'),
+  saveModelConfig: (input: {
+    providerName: string
+    baseUrl: string
+    models: AdminServerModelSettings['models']
+    apiKey?: string
+    clearApiKey?: boolean
+  }) => http<AdminServerModelSettings>('/model-config', {
+    method: 'PUT', body: JSON.stringify(input),
+  }),
+  testModelConfig: () => http<{ ok: true; detail: string }>('/model-config/test', { method: 'POST', body: '{}' }),
+  resetModelConfig: () => http<AdminServerModelSettings>('/model-config', { method: 'DELETE' }),
 
   listUsers: (params: { q?: string; tier?: Tier | ''; limit?: number; offset?: number } = {}) => {
     const qs = new URLSearchParams()

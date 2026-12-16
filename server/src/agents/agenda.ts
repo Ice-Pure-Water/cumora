@@ -28,7 +28,7 @@
  *   for: a fast yes/no on data, no real reasoning.
  */
 import { pool } from '../db/pool.js'
-import { env } from '../env.js'
+import { supportModel } from './model-policy.js'
 import { getTrackedLlmClient } from './llm-ledger.js'
 import { redis } from '../redis.js'
 
@@ -481,7 +481,7 @@ Reply as strict JSON.`
       },
     })
     const r = await client.responses.create({
-      model: env.OPENAI_MODEL_SUPPORT,
+      model: supportModel(),
       instructions,
       input,
       text: { format: { type: 'json_object' } },
