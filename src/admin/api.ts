@@ -104,6 +104,7 @@ export interface AdminSettings {
 }
 
 export interface AdminServerModelSettings {
+  providerType: 'openai-compatible' | 'magpie'
   providerName: string
   baseUrl: string
   models: {
@@ -312,6 +313,7 @@ export const adminApi = {
     http<AdminSettings>('/settings', { method: 'PUT', body: JSON.stringify(patch) }),
   modelConfig: () => http<AdminServerModelSettings>('/model-config'),
   saveModelConfig: (input: {
+    providerType: 'openai-compatible' | 'magpie'
     providerName: string
     baseUrl: string
     models: AdminServerModelSettings['models']
@@ -321,6 +323,8 @@ export const adminApi = {
     method: 'PUT', body: JSON.stringify(input),
   }),
   testModelConfig: () => http<{ ok: true; detail: string }>('/model-config/test', { method: 'POST', body: '{}' }),
+  modelCatalog: (input: { providerType: 'openai-compatible' | 'magpie'; baseUrl: string; apiKey?: string }) =>
+    http<{ items: string[] }>('/model-config/catalog', { method: 'POST', body: JSON.stringify(input) }),
   resetModelConfig: () => http<AdminServerModelSettings>('/model-config', { method: 'DELETE' }),
 
   listUsers: (params: { q?: string; tier?: Tier | ''; limit?: number; offset?: number } = {}) => {

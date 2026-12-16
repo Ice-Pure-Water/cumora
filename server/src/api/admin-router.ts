@@ -17,6 +17,7 @@
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import { pool } from '../db/pool.js'
 import {
+  fetchServerModelCatalog,
   publicServerModelSettings,
   resetServerModelSettings,
   saveServerModelSettings,
@@ -126,6 +127,17 @@ adminRouter.post('/model-config/test', safe(async (req, res) => {
     res.json(await testServerProviderConnection())
   } catch (error) {
     const message = error instanceof Error ? error.message : 'provider connection failed'
+    res.status(502).json({ error: message.slice(0, 240) })
+  }
+}))
+
+adminRouter.post('/model-config/catalog', safe(async (req, res) => {
+  await requireAdmin(req)
+  try {
+    const items = await fetchServerModelCatalog((req.body ?? {}) as Parameters<typeof fetchServerModelCatalog>[0])
+    res.json({ items })
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'model list could not be loaded'
     res.status(502).json({ error: message.slice(0, 240) })
   }
 }))

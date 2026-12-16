@@ -27,20 +27,26 @@ function messageKey(value: string) {
 export function ModelsPage() {
   const t = useT()
   const [config, setConfig] = useState<AdminServerModelSettings | null>(null)
+  const [providerType, setProviderType] = useState<'openai-compatible' | 'magpie'>('openai-compatible')
   const [providerName, setProviderName] = useState('')
   const [baseUrl, setBaseUrl] = useState('')
   const [models, setModels] = useState<ModelFields>(EMPTY_MODELS)
   const [apiKey, setApiKey] = useState('')
   const [clearApiKey, setClearApiKey] = useState(false)
   const [loading, setLoading] = useState(true)
+  const [dirty, setDirty] = useState(false)
   const [saving, setSaving] = useState(false)
   const [testing, setTesting] = useState(false)
+  const [loadingCatalog, setLoadingCatalog] = useState(false)
+  const [catalogItems, setCatalogItems] = useState<string[]>([])
   const [resetting, setResetting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
 
   const apply = useCallback((next: AdminServerModelSettings) => {
     setConfig(next)
+    setDirty(false)
+    setProviderType(next.providerType)
     setProviderName(next.providerName)
     setBaseUrl(next.baseUrl)
     setModels(next.models)
@@ -69,6 +75,7 @@ export function ModelsPage() {
     setNotice(null)
     try {
       const next = await adminApi.saveModelConfig({
+        providerType,
         providerName: providerName.trim(),
         baseUrl: baseUrl.trim(),
         models: Object.fromEntries(Object.entries(models).map(([key, value]) => [key, value.trim()])) as ModelFields,
@@ -99,6 +106,26 @@ export function ModelsPage() {
     }
   }
 
+  const loadCatalog = async () => {
+    if (loadingCatalog) return
+    setLoadingCatalog(true)
+    setError(null)
+    setNotice(null)
+    try {
+      const result = await adminApi.modelCatalog({
+        providerType,
+        baseUrl: baseUrl.trim(),
+        ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
+      })
+      setCatalogItems(result.items)
+      setNotice(t('models.catalogLoaded', { count: result.items.length }))
+    } catch (e) {
+      setError(t('models.catalogFailed', { error: e instanceof Error ? e.message : String(e) }))
+    } finally {
+      setLoadingCatalog(false)
+    }
+  }
+
   const reset = async () => {
     if (resetting) return
     setResetting(true)
@@ -116,6 +143,7 @@ export function ModelsPage() {
 
   const updateModel = (key: keyof ModelFields, value: string) => {
     setModels((current) => ({ ...current, [key]: value }))
+    setDirty(true)
   }
 
   const sourceLabel = config?.source === 'database'
@@ -152,22 +180,47 @@ export function ModelsPage() {
               <div className="models-provider-mark" aria-hidden>↗</div>
             </div>
             <div className="models-provider-grid">
+              <Field label={t('models.providerType')} help={t('models.providerTypeHelp')}>
+                <select
+                  className="admin-select models-input"
+                  aria-label={t('models.providerType')}
+                  value={providerType}
+                  onChange={(e) => {
+                    const next = e.target.value === 'magpie' ? 'magpie' : 'openai-compatible'
+                    setProviderType(next)
+                    setDirty(true)
+                    setApiKey('')
+                    setClearApiKey(false)
+                    setCatalogItems([])
+                    if (next === 'magpie') {
+                      if (!providerName || providerName === 'OpenAI-compatible provider') setProviderName('Magpie')
+                      if (!baseUrl || baseUrl === 'https://api.openai.com/v1') setBaseUrl('http://127.0.0.1:3425/v1')
+                    } else {
+                      if (providerName === 'Magpie') setProviderName('OpenAI-compatible provider')
+                      if (baseUrl === 'http://127.0.0.1:3425/v1') setBaseUrl('')
+                    }
+                  }}
+                >
+                  <option value="openai-compatible">{t('models.providerOpenAI')}</option>
+                  <option value="magpie">Magpie Gateway</option>
+                </select>
+              </Field>
               <Field label={t('models.providerName')} help={t('models.providerNameHelp')}>
                 <input
                   className="admin-input models-input"
                   aria-label={t('models.providerName')}
                   value={providerName}
-                  onChange={(e) => setProviderName(e.target.value)}
+                  onChange={(e) => { setProviderName(e.target.value); setDirty(true) }}
                   maxLength={200}
                   autoComplete="organization"
                 />
               </Field>
-              <Field label={t('models.baseUrl')} help={t('models.baseUrlHelp')}>
+              <Field label={t('models.baseUrl')} help={t(providerType === 'magpie' ? 'models.magpieBaseUrlHelp' : 'models.baseUrlHelp')}>
                 <input
                   className="admin-input models-input models-mono"
                   aria-label={t('models.baseUrl')}
                   value={baseUrl}
-                  onChange={(e) => setBaseUrl(e.target.value)}
+                  onChange={(e) => { setBaseUrl(e.target.value); setDirty(true) }}
                   placeholder={t('models.baseUrlPlaceholder')}
                   type="url"
                   spellCheck={false}
@@ -180,20 +233,20 @@ export function ModelsPage() {
                   ? t('models.apiKeyConfigured')
                   : config?.apiKeySource === 'environment'
                     ? t('models.apiKeyFromEnvironment')
-                    : t('models.apiKeyHelp')}
+                    : t(providerType === 'magpie' ? 'models.magpieApiKeyHelp' : 'models.apiKeyHelp')}
               >
                 <input
                   className="admin-input models-input models-mono"
                   aria-label={t('models.apiKey')}
                   value={apiKey}
-                  onChange={(e) => { setApiKey(e.target.value); setClearApiKey(false) }}
+                  onChange={(e) => { setApiKey(e.target.value); setClearApiKey(false); setDirty(true) }}
                   type="password"
                   autoComplete="new-password"
                   placeholder={config?.apiKeySource === 'database'
                     ? t('models.apiKeyKeepPlaceholder')
                     : config?.apiKeySource === 'environment'
                       ? t('models.apiKeyEnvironmentPlaceholder')
-                      : 'sk-…'}
+                      : providerType === 'magpie' ? t('models.magpieApiKeyPlaceholder') : 'sk-…'}
                   spellCheck={false}
                 />
                 {config?.apiKeySource === 'database' && (
@@ -201,7 +254,7 @@ export function ModelsPage() {
                     type="button"
                     className={`models-clear-key${clearApiKey ? ' is-selected' : ''}`}
                     aria-pressed={clearApiKey}
-                    onClick={() => { setClearApiKey((value) => !value); setApiKey('') }}
+                    onClick={() => { setClearApiKey((value) => !value); setApiKey(''); setDirty(true) }}
                   >
                     {clearApiKey ? t('models.apiKeyWillClear') : t('models.clearApiKey')}
                   </button>
@@ -218,9 +271,14 @@ export function ModelsPage() {
             <div className="models-section-heading">
               <div>
                 <h2 id="models-workloads-heading">{t('models.workloadsHeading')}</h2>
-                <p>{t('models.workloadsDescription')}</p>
+                <p>{t(providerType === 'magpie' ? 'models.magpieModelsDescription' : 'models.workloadsDescription')}</p>
               </div>
-              <span>{t('models.providerLabel', { provider: providerName || t('models.providerFallback') })}</span>
+              <div className="models-workload-actions">
+                <span>{t('models.providerLabel', { provider: providerName || t('models.providerFallback') })}</span>
+                <button type="button" className="btn-ghost models-catalog-button" onClick={() => void loadCatalog()} disabled={loadingCatalog || saving}>
+                  {loadingCatalog ? t('models.catalogLoading') : t('models.catalogLoad')}
+                </button>
+              </div>
             </div>
             <div className="models-use-list">
               {USES.map((item) => (
@@ -233,6 +291,7 @@ export function ModelsPage() {
                     <span className="models-sr-only">{t(messageKey(item.titleKey))}</span>
                     <input
                       className="admin-input models-input models-mono"
+                      list="cumora-server-model-catalog"
                       value={models[item.key]}
                       onChange={(e) => updateModel(item.key, e.target.value)}
                       maxLength={200}
@@ -243,6 +302,15 @@ export function ModelsPage() {
                 </div>
               ))}
             </div>
+            <datalist id="cumora-server-model-catalog">
+              {catalogItems.map((id) => <option value={id} key={id} />)}
+            </datalist>
+            {catalogItems.length > 0 && (
+              <div className="models-catalog-count">
+                {t('models.catalogCount', { count: catalogItems.length })}
+                {catalogItems.some((id) => id.startsWith('group/')) && ` ${t('models.magpieGroupsIncluded')}`}
+              </div>
+            )}
           </section>
 
           <div className="models-footer-note">
@@ -255,7 +323,7 @@ export function ModelsPage() {
               {resetting ? t('models.resetting') : t('models.useEnvironment')}
             </button>
             <div className="models-action-right">
-              <button type="button" className="btn-ghost" onClick={() => void test()} disabled={testing || saving || !config?.apiKeyConfigured}>
+              <button type="button" className="btn-ghost" onClick={() => void test()} disabled={testing || saving || dirty || !(config?.apiKeyConfigured || config?.providerType === 'magpie')}>
                 {testing ? t('models.testing') : t('models.testConnection')}
               </button>
               <button type="button" className="btn-primary" onClick={() => void save()} disabled={saving || resetting}>

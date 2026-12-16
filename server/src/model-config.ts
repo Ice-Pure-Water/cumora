@@ -15,7 +15,10 @@ const SETTING_KEY = 'cumora' + '.server_model_config.v1'
 const CACHE_TTL_MS = 30_000
 const MAX_TEXT = 200
 
+export type ServerModelProviderType = 'openai-compatible' | 'magpie'
+
 export interface ServerModelSettings {
+  providerType: ServerModelProviderType
   providerName: string
   baseUrl: string
   models: {
@@ -42,6 +45,7 @@ export interface RuntimeServerModelSettings extends ServerModelSettings {
 }
 
 const ENV_DEFAULTS: ServerModelSettings = {
+  providerType: 'openai-compatible',
   providerName: env.OPENAI_PROVIDER_NAME.trim() || 'OpenAI-compatible provider',
   baseUrl: env.OPENAI_BASE_URL.trim().replace(/\/+$/, ''),
   models: {
@@ -121,6 +125,7 @@ function parseStored(value: unknown): StoredModelSettings | null {
     ? raw.models as Record<string, unknown>
     : {}
   return {
+    providerType: raw.providerType === 'magpie' ? 'magpie' : 'openai-compatible',
     providerName: cleanText(raw.providerName ?? ENV_DEFAULTS.providerName, 'provider name') || ENV_DEFAULTS.providerName,
     baseUrl: cleanBaseUrl(raw.baseUrl ?? ENV_DEFAULTS.baseUrl),
     models: {
@@ -154,6 +159,7 @@ export function serverModelDefaults(): ServerModelSettings {
   const stored = cached?.settings
   if (!stored) return ENV_DEFAULTS
   return {
+    providerType: stored.providerType,
     providerName: stored.providerName,
     baseUrl: stored.baseUrl,
     models: { ...stored.models },
@@ -164,11 +170,14 @@ export async function publicServerModelSettings(): Promise<PublicServerModelSett
   const stored = await readStored()
   const source = stored ?? ENV_DEFAULTS
   return {
+    providerType: source.providerType,
     providerName: source.providerName,
     baseUrl: source.baseUrl,
     models: { ...source.models },
-    apiKeyConfigured: !!(stored?.apiKeyCiphertext || env.OPENAI_API_KEY),
-    apiKeySource: stored?.apiKeyCiphertext ? 'database' : env.OPENAI_API_KEY ? 'environment' : 'none',
+    apiKeyConfigured: !!(stored?.apiKeyCiphertext || (!stored && env.OPENAI_API_KEY)
+      || (stored?.providerType === 'openai-compatible' && env.OPENAI_API_KEY)),
+    apiKeySource: stored?.apiKeyCiphertext ? 'database'
+      : ((!stored || stored.providerType === 'openai-compatible') && env.OPENAI_API_KEY) ? 'environment' : 'none',
     source: stored ? 'database' : 'environment',
   }
 }
@@ -185,11 +194,14 @@ export async function runtimeServerModelSettings(): Promise<RuntimeServerModelSe
   return {
     ...(stored ?? ENV_DEFAULTS),
     models: { ...(stored?.models ?? ENV_DEFAULTS.models) },
-    apiKey: storedKey || env.OPENAI_API_KEY,
+    apiKey: storedKey
+      || ((!stored || stored.providerType === 'openai-compatible') ? env.OPENAI_API_KEY : '')
+      || (stored?.providerType === 'magpie' ? 'magpie-local' : ''),
   }
 }
 
 export async function saveServerModelSettings(args: {
+  providerType: unknown
   providerName: unknown
   baseUrl: unknown
   models: unknown
@@ -203,8 +215,10 @@ export async function saveServerModelSettings(args: {
     : {}
   const keyText = args.apiKey === undefined ? '' : cleanApiKey(args.apiKey)
   const clearApiKey = args.clearApiKey === true
+  const providerType: ServerModelProviderType = args.providerType === 'magpie' ? 'magpie' : 'openai-compatible'
   const next: StoredModelSettings = {
-    providerName: cleanText(args.providerName, 'provider name') || 'OpenAI-compatible provider',
+    providerType,
+    providerName: cleanText(args.providerName, 'provider name') || (providerType === 'magpie' ? 'Magpie' : 'OpenAI-compatible provider'),
     baseUrl: cleanBaseUrl(args.baseUrl),
     models: {
       agent: cleanText(models.agent ?? '', 'agent model') || ENV_DEFAULTS.models.agent,
@@ -217,7 +231,9 @@ export async function saveServerModelSettings(args: {
       ? null
       : keyText
         ? encryptSecret(keyText)
-        : current?.apiKeyCiphertext ?? null,
+        : current?.providerType === providerType
+          ? current.apiKeyCiphertext ?? null
+          : null,
   }
   await pool.query(
     `INSERT INTO app_settings (key, value, updated_at, updated_by)
@@ -236,12 +252,29 @@ export async function resetServerModelSettings(): Promise<PublicServerModelSetti
   return publicServerModelSettings()
 }
 
+const MAGPIE_DEFAULT_BASE_URL = 'http://127.0.0.1:3425/v1'
+
+function providerBaseUrl(providerType: ServerModelProviderType, baseUrl: string): string {
+  if (baseUrl) return baseUrl
+  if (providerType === 'magpie') return MAGPIE_DEFAULT_BASE_URL
+  return env.OPENAI_BASE_URL
+}
+
+function secretForProvider(config: RuntimeServerModelSettings): string {
+  if (config.apiKey) return config.apiKey
+  if (config.providerType === 'magpie') return 'magpie-local'
+  throw new Error('API key is not configured')
+}
+
 export async function testServerProviderConnection(): Promise<{ ok: true; detail: string }> {
   const config = await runtimeServerModelSettings()
-  if (!config.apiKey) throw new Error('API key is not configured')
-  const baseURL = config.baseUrl || process.env.OPENAI_BASE_URL || undefined
   const { default: OpenAI } = await import('openai')
-  const client = new OpenAI({ apiKey: config.apiKey, baseURL, maxRetries: 0, timeout: 15_000 })
+  const client = new OpenAI({
+    apiKey: secretForProvider(config),
+    baseURL: providerBaseUrl(config.providerType, config.baseUrl) || undefined,
+    maxRetries: 0,
+    timeout: 15_000,
+  })
   try {
     await client.responses.create({
       model: config.models.support,
@@ -255,4 +288,51 @@ export async function testServerProviderConnection(): Promise<{ ok: true; detail
     throw new Error(safe.slice(0, 220))
   }
   return { ok: true, detail: config.models.support }
+}
+
+/** Read the configured provider's OpenAI-compatible model catalog. Magpie's
+ *  /v1/models includes both provider/model IDs and group/<id> routes. */
+export async function fetchServerModelCatalog(args: {
+  providerType: unknown
+  baseUrl: unknown
+  apiKey?: unknown
+}): Promise<string[]> {
+  const providerType: ServerModelProviderType = args.providerType === 'magpie' ? 'magpie' : 'openai-compatible'
+  const baseUrl = providerBaseUrl(providerType, cleanBaseUrl(args.baseUrl))
+  if (!baseUrl) throw new Error('API base URL is required to load a model list')
+  const current = await runtimeServerModelSettings()
+  const suppliedKey = args.apiKey === undefined ? '' : cleanApiKey(args.apiKey)
+  const apiKey = suppliedKey || (current.providerType === providerType ? current.apiKey : '')
+  const endpoint = `${baseUrl.replace(/\/+$/, '')}/models`
+  let response: Response
+  try {
+    response = await fetch(endpoint, {
+      headers: {
+        accept: 'application/json',
+        ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}),
+      },
+      redirect: 'error',
+      signal: AbortSignal.timeout(10_000),
+    })
+  } catch (error) {
+    const raw = error instanceof Error ? error.message : 'provider request failed'
+    throw new Error((apiKey ? raw.split(apiKey).join('[hidden]') : raw).slice(0, 220))
+  }
+  if (!response.ok) throw new Error(`model catalog returned HTTP ${response.status}`)
+  const text = await response.text()
+  if (text.length > 2_000_000) throw new Error('model catalog response is too large')
+  let body: unknown
+  try { body = JSON.parse(text) } catch { throw new Error('model catalog returned invalid JSON') }
+  if (!body || typeof body !== 'object' || !Array.isArray((body as { data?: unknown }).data)) {
+    throw new Error('model catalog must return an OpenAI-compatible { data: [{ id }] } response')
+  }
+  const ids = (body as { data: unknown[] }).data
+    .slice(0, 2_000)
+    .map((item) => item && typeof item === 'object' ? (item as { id?: unknown }).id : null)
+    .filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 200)
+  return [...new Set(ids)].sort((a, b) => {
+    const aGroup = a.startsWith('group/') ? 0 : 1
+    const bGroup = b.startsWith('group/') ? 0 : 1
+    return aGroup - bGroup || a.localeCompare(b)
+  })
 }
