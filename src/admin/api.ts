@@ -103,10 +103,12 @@ export interface AdminSettings {
   signups_paused: boolean
 }
 
-export interface AdminServerModelSettings {
+export interface AdminModelProvider {
+  id: string
   providerType: 'openai-compatible' | 'magpie'
   providerName: string
   baseUrl: string
+  catalogModels: string[]
   models: {
     agent: string
     support: string
@@ -116,7 +118,18 @@ export interface AdminServerModelSettings {
   }
   apiKeyConfigured: boolean
   apiKeySource: 'environment' | 'database' | 'none'
-  source: 'environment' | 'database'
+}
+
+export interface AdminServerModelSettings {
+  providerType: 'openai-compatible' | 'magpie'
+  providerName: string
+  baseUrl: string
+  models: AdminModelProvider['models']
+  apiKeyConfigured: boolean
+  apiKeySource: 'environment' | 'database' | 'none'
+  source: 'environment' | 'directory'
+  activeProviderId: string | null
+  providers: AdminModelProvider[]
 }
 
 export interface AdminStats {
@@ -312,6 +325,19 @@ export const adminApi = {
   setSettings: (patch: Partial<AdminSettings>) =>
     http<AdminSettings>('/settings', { method: 'PUT', body: JSON.stringify(patch) }),
   modelConfig: () => http<AdminServerModelSettings>('/model-config'),
+  addModelProvider: (input: {
+    providerType: 'openai-compatible' | 'magpie'
+    providerName: string
+    baseUrl: string
+    apiKey?: string
+    catalogModels?: string[]
+  }) => http<AdminServerModelSettings>('/model-config/providers', {
+    method: 'POST', body: JSON.stringify(input),
+  }),
+  activateModelProvider: (id: string) =>
+    http<AdminServerModelSettings>(`/model-config/providers/${encodeURIComponent(id)}/activate`, { method: 'POST', body: '{}' }),
+  deleteModelProvider: (id: string) =>
+    http<AdminServerModelSettings>(`/model-config/providers/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   saveModelConfig: (input: {
     providerType: 'openai-compatible' | 'magpie'
     providerName: string
@@ -323,7 +349,7 @@ export const adminApi = {
     method: 'PUT', body: JSON.stringify(input),
   }),
   testModelConfig: () => http<{ ok: true; detail: string }>('/model-config/test', { method: 'POST', body: '{}' }),
-  modelCatalog: (input: { providerType: 'openai-compatible' | 'magpie'; baseUrl: string; apiKey?: string }) =>
+  modelCatalog: (input: { providerType: 'openai-compatible' | 'magpie'; baseUrl: string; apiKey?: string; providerId?: string }) =>
     http<{ items: string[] }>('/model-config/catalog', { method: 'POST', body: JSON.stringify(input) }),
   resetModelConfig: () => http<AdminServerModelSettings>('/model-config', { method: 'DELETE' }),
 

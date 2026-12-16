@@ -17,8 +17,11 @@
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import { pool } from '../db/pool.js'
 import {
+  addServerModelProvider,
   fetchServerModelCatalog,
   publicServerModelSettings,
+  removeServerModelProvider,
+  selectServerModelProvider,
   resetServerModelSettings,
   saveServerModelSettings,
   testServerProviderConnection,
@@ -109,6 +112,36 @@ adminRouter.get('/model-config', safe(async (req, res) => {
   res.json(await publicServerModelSettings())
 }))
 
+adminRouter.post('/model-config/providers', safe(async (req, res) => {
+  const updatedBy = await requireAdmin(req)
+  try {
+    res.status(201).json(await addServerModelProvider({
+      ...((req.body ?? {}) as Omit<Parameters<typeof addServerModelProvider>[0], 'updatedBy'>),
+      updatedBy,
+    }))
+  } catch (error) {
+    throw new HttpError(400, error instanceof Error ? error.message : 'invalid provider')
+  }
+}))
+
+adminRouter.post('/model-config/providers/:id/activate', safe(async (req, res) => {
+  const updatedBy = await requireAdmin(req)
+  try {
+    res.json(await selectServerModelProvider({ providerId: String(req.params.id), updatedBy }))
+  } catch (error) {
+    throw new HttpError(404, error instanceof Error ? error.message : 'provider not found')
+  }
+}))
+
+adminRouter.delete('/model-config/providers/:id', safe(async (req, res) => {
+  const updatedBy = await requireAdmin(req)
+  try {
+    res.json(await removeServerModelProvider({ providerId: String(req.params.id), updatedBy }))
+  } catch (error) {
+    throw new HttpError(404, error instanceof Error ? error.message : 'provider not found')
+  }
+}))
+
 adminRouter.put('/model-config', safe(async (req, res) => {
   const updatedBy = await requireAdmin(req)
   try {
@@ -132,9 +165,12 @@ adminRouter.post('/model-config/test', safe(async (req, res) => {
 }))
 
 adminRouter.post('/model-config/catalog', safe(async (req, res) => {
-  await requireAdmin(req)
+  const updatedBy = await requireAdmin(req)
   try {
-    const items = await fetchServerModelCatalog((req.body ?? {}) as Parameters<typeof fetchServerModelCatalog>[0])
+    const items = await fetchServerModelCatalog({
+      ...((req.body ?? {}) as Omit<Parameters<typeof fetchServerModelCatalog>[0], 'updatedBy'>),
+      updatedBy,
+    })
     res.json({ items })
   } catch (error) {
     const message = error instanceof Error ? error.message : 'model list could not be loaded'
