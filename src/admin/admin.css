@@ -342,9 +342,10 @@
 .models-active-pill { flex: 0 0 auto; border-radius: 999px; padding: 4px 7px; color: var(--skype-ink); background: rgba(0, 168, 240, .1); font-size: 9px; font-weight: 650; }
 .models-provider-remove { position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-300); font-size: 18px; cursor: pointer; }
 .models-provider-remove:hover { background: var(--coral-soft); color: var(--coral-deep); }
-.models-directory-preview { display: flex; gap: 5px; flex-wrap: wrap; padding: 0 13px 11px 55px; }
-.models-directory-preview code, .models-directory-preview span { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 5px; padding: 3px 5px; background: white; color: var(--ink-500); font-size: 9px; }
-.models-directory-preview span { background: transparent; }
+.models-directory-preview, .models-add-catalog-preview { display: flex; gap: 5px; flex-wrap: wrap; padding: 0 13px 11px 55px; }
+.models-add-catalog-preview { max-height: 150px; overflow-y: auto; padding: 10px 0 0; border-top: 1px solid var(--ink-100); margin-top: 12px; }
+.models-directory-preview code, .models-directory-preview span, .models-add-catalog-preview code, .models-add-catalog-preview span { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 5px; padding: 3px 5px; background: white; color: var(--ink-500); font-size: 9px; }
+.models-directory-preview span, .models-add-catalog-preview span { background: transparent; }
 .models-directory-empty { display: flex; align-items: center; gap: 12px; padding: 15px; border: 1px dashed var(--ink-200); border-radius: 11px; background: var(--cloud); }
 .models-directory-empty > div:nth-child(2) { flex: 1; }
 .models-directory-empty strong { font-size: 12px; color: var(--ink-800); }

@@ -374,6 +374,12 @@ export function ModelsPage() {
                   </button>
                   {addCatalogItems.length > 0 && <span>{t('models.catalogLoaded', { count: addCatalogItems.length })}{addCatalogItems.some((id) => id.startsWith('group/')) ? ` ${t('models.magpieGroupsIncluded')}` : ''}</span>}
                 </div>
+                {addCatalogItems.length > 0 && (
+                  <div className="models-add-catalog-preview">
+                    {addCatalogItems.slice(0, 60).map((id) => <code key={id}>{id}</code>)}
+                    {addCatalogItems.length > 60 && <span>+{addCatalogItems.length - 60}</span>}
+                  </div>
+                )}
                 <div className="models-add-actions">
                   <button type="button" className="btn-ghost" onClick={() => setAdding(false)} disabled={addBusy}>{t('common.cancel')}</button>
                   <button type="button" className="btn-primary" onClick={() => void addProvider()} disabled={addBusy || !addName.trim()}>{addBusy ? t('models.addingProvider') : t('models.addProvider')}</button>
