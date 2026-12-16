@@ -1799,6 +1799,8 @@ export const en = {
   'models.embeddingDesc': 'Semantic retrieval model. It must return 1536-dimensional vectors for the current database schema.',
   'models.modelPlaceholder': 'provider/model-id',
   'models.runtimeNote': 'Saved changes apply to new server-side calls. Existing managed agent pods keep their current credentials until they are recreated. A Magpie gateway must be reachable from the server and managed pods. BYOA daemons use local providers and are not changed by this page. SUB2API per-user routing and model IDs prefixed with novita/ or orcarouter/ keep their existing routes.',
+  'models.localAccountsTitle': 'Local computer accounts',
+  'models.codexOAuthNote': 'Codex native OAuth belongs to the paired computer, not the server provider. Sign in there with npx cumora agent computer --codex-login; Codex models reported by that computer are available in the Agent editor.',
   'models.saved': 'Model configuration saved.',
   'models.reset': 'Using environment configuration again.',
   'models.resetting': 'Resetting…',

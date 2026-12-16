@@ -1797,6 +1797,8 @@ export const zhCN: Partial<Record<keyof typeof en, string>> = {
   'models.embeddingDesc': '用于记忆语义检索。当前数据库结构要求返回 1536 维向量。',
   'models.modelPlaceholder': 'provider/model-id',
   'models.runtimeNote': '保存后对新的服务器模型调用生效。已运行的托管智能体 Pod 会继续使用当前凭证，直到重新创建。Magpie 网关必须能被服务器和托管 Pod 访问。BYOA daemon 使用本地提供方，不受此页设置影响。SUB2API 用户路由以及 novita/、orcarouter/ 前缀模型仍沿用现有路由。',
+  'models.localAccountsTitle': '本地计算机账号',
+  'models.codexOAuthNote': 'Codex 原生 OAuth 属于已配对计算机，不是服务器提供方。在那台计算机上运行 npx cumora agent computer --codex-login 登录；该计算机上报的 Codex 模型会出现在 Agent 编辑器中。',
   'models.saved': '模型配置已保存。',
   'models.reset': '已恢复使用环境变量配置。',
   'models.resetting': '正在恢复…',

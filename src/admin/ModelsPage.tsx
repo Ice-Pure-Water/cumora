@@ -317,6 +317,10 @@ export function ModelsPage() {
             <span className="models-note-mark" aria-hidden>i</span>
             <p>{t('models.runtimeNote')}</p>
           </div>
+          <div className="models-local-auth-note">
+            <span>{t('models.localAccountsTitle')}</span>
+            <p>{t('models.codexOAuthNote')}</p>
+          </div>
 
           <div className="models-actions">
             <button type="button" className="btn-ghost" onClick={() => void reset()} disabled={resetting || saving}>
