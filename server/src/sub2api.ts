@@ -32,26 +32,15 @@
 import { randomBytes } from 'node:crypto'
 import { env } from './env.js'
 
-export type Tier = 'free' | 'pro' | 'max'
-
 export interface ProvisionResult {
   sub2apiUserId: number
   apiKey: string
-  groupId: number
-}
-
-/** Translate cumora's soft tier label to sub2api's numeric group id. */
-function tierToGroupId(tier: Tier): number {
-  switch (tier) {
-    case 'free': return env.SUB2API_TIER_FREE_GROUP_ID
-    case 'pro':  return env.SUB2API_TIER_PRO_GROUP_ID
-    case 'max':  return env.SUB2API_TIER_MAX_GROUP_ID
-  }
+  groupId: number | null
 }
 
 /** True when env is wired enough that we should actually try to talk
  *  to sub2api. When false, callers should silently fall back to the
- *  legacy global OPENAI_API_KEY path. */
+ *  active server model provider path. */
 export function sub2apiConfigured(): boolean {
   return Boolean(env.SUB2API_INTERNAL_URL && env.SUB2API_ADMIN_KEY)
 }
@@ -101,8 +90,6 @@ async function adminFetch<T = unknown>(path: string, init: RequestInit = {}): Pr
 
 interface AdminUserResponse { id: number; email: string }
 interface ApiKeyResponse    { id: number; key: string }
-interface AdminAPIKeyRow    { id: number; group_id: number | null }
-interface AdminAPIKeyList   { items: AdminAPIKeyRow[]; total: number; page: number; page_size: number; pages: number }
 
 /** End-to-end: create sub2api user + log in + mint key. Returns the
  *  numeric user id and the raw API key, both to be persisted on the
@@ -119,10 +106,9 @@ export async function provisionUser(args: {
   cumoraUserId: string
   email: string
   displayName: string
-  tier?: Tier
+  quotaGroupId?: number | null
 }): Promise<ProvisionResult> {
-  const tier = args.tier ?? 'free'
-  const groupId = tierToGroupId(tier)
+  const groupId = args.quotaGroupId ?? null
   // 24 bytes of base64url = 32 chars — well above sub2api's min=6.
   // The admin create-user endpoint requires a password; we never store
   // it or use it to authenticate (keys are minted via the admin API).
@@ -141,10 +127,9 @@ export async function provisionUser(args: {
         email: args.email,
         password: throwawayPw,
         username: args.displayName,
-        // 0 means "unmapped tier" — we still create the user but with no
-        // group access. They'll get gated until SUB2API_TIER_*_GROUP_ID
-        // is configured. Better than refusing signup.
-        allowed_groups: groupId > 0 ? [groupId] : [],
+        // without group access. Configure a group in Admin → Settings for
+        // new accounts to use the Server's quota policy.
+        allowed_groups: groupId ? [groupId] : [],
         // Tag the sub2api row with the cumora user id so the operator
         // can grep / trace either direction.
         notes: `cumora user ${args.cumoraUserId}`,
@@ -164,20 +149,14 @@ export async function provisionUser(args: {
       method: 'PUT',
       body: JSON.stringify({
         password: throwawayPw,
-        allowed_groups: groupId > 0 ? [groupId] : [],
+        allowed_groups: groupId ? [groupId] : [],
       }),
     })
     created = { id: existing.id, email: existing.email }
   }
 
-  // Assign a subscription for the group. sub2api groups marked
-  // `subscription_type: subscription` (which is the default for groups
-  // we created via the dashboard) refuse to bind an API key to the
-  // group unless the user has an active subscription record — even
-  // when the group is in allowed_groups. Default to ~10 years validity
-  // so the subscription effectively never expires; tier downgrades go
-  // through setUserTier (which calls replace-group, not subscription).
-  if (groupId > 0) {
+  // When configured, bind the Server's quota group before minting the API key.
+  if (groupId) {
     try {
       await adminFetch('/api/v1/admin/subscriptions/assign', {
         method: 'POST',
@@ -208,10 +187,7 @@ export async function provisionUser(args: {
     method: 'POST',
     body: JSON.stringify({
       name: `cumora · ${args.displayName}`,
-      // Bind the key to the user's allowed group at creation time so
-      // upstream calls are gated immediately. If groupId is 0 the
-      // sub2api side will refuse upstream calls anyway.
-      group_id: groupId > 0 ? groupId : null,
+      group_id: groupId,
     }),
   })
 
@@ -219,7 +195,7 @@ export async function provisionUser(args: {
 }
 
 /** sub2api subscription window — used + limit per period, in USD. `null`
- *  limit means "unlimited at this tier" (matching sub2api's group config
+ *  limit means "unlimited in this quota group" (matching sub2api's group config
  *  shape where `*_limit_usd` is a nullable column). */
 export interface QuotaWindow {
   usedUsd: number
@@ -259,32 +235,9 @@ interface AdminSubscriptionRow {
   } | null
 }
 
-const TIER_SUBSCRIPTION_VALIDITY_DAYS = 3650
-const TIER_SUBSCRIPTION_NOTES = 'cumora auto-provision'
-
-function configuredTierGroupIds(): Set<number> {
-  return new Set([
-    env.SUB2API_TIER_FREE_GROUP_ID,
-    env.SUB2API_TIER_PRO_GROUP_ID,
-    env.SUB2API_TIER_MAX_GROUP_ID,
-  ].filter((id) => id > 0))
-}
-
-function subscriptionIsActive(row: AdminSubscriptionRow, now = Date.now()): boolean {
-  if (row.status !== 'active') return false
-  const expiresAt = Date.parse(row.expires_at)
-  return Number.isFinite(expiresAt) && expiresAt > now
-}
-
 /** Read a user's current quota usage + group-defined limits from sub2api.
- *  Returns `null` when sub2api is not configured or the user has no active
- *  subscriptions (e.g. provisioning didn't complete) — callers should
- *  treat that as "feature unavailable" and not as a hard error.
- *
- *  When the user has multiple active subscriptions we pick the one whose
- *  group has the highest monthly limit, since that's the tier actually
- *  gating most calls. In the common single-tier case the choice is
- *  trivially the only row. */
+ *  Returns `null` when the gateway is unavailable or the user has no active
+ *  quota subscription. */
 export async function getUserQuota(sub2apiUserId: number): Promise<QuotaSnapshot | null> {
   if (!sub2apiConfigured()) return null
   const rows = await adminFetch<AdminSubscriptionRow[]>(
@@ -292,9 +245,6 @@ export async function getUserQuota(sub2apiUserId: number): Promise<QuotaSnapshot
   )
   const active = rows.filter((r) => r.status === 'active')
   if (active.length === 0) return null
-  // Pick the "most generous" subscription as the visible quota. sub2api
-  // technically allows multiple active groups but a cumora user almost
-  // always has exactly one (their tier).
   active.sort((a, b) => (b.group?.monthly_limit_usd ?? 0) - (a.group?.monthly_limit_usd ?? 0))
   const r = active[0]
   const group = r.group ?? null
@@ -318,68 +268,5 @@ export async function getUserQuota(sub2apiUserId: number): Promise<QuotaSnapshot
       limitUsd: group?.monthly_limit_usd ?? null,
       windowStart: r.monthly_window_start,
     },
-  }
-}
-
-/** Tier change. Idempotent: re-calling with the same tier is fine.
- *
- * sub2api's `replace-group` endpoint is only for non-subscription
- * exclusive groups. Cumora's tiers are subscription groups, so tier
- * changes must keep three records in sync:
- *   1. target user subscription is active,
- *   2. the user's API keys point at the target group,
- *   3. stale Cumora tier subscriptions are revoked so quota reads don't
- *      keep seeing the old tier.
- */
-export async function setUserTier(sub2apiUserId: number, tier: Tier): Promise<void> {
-  const groupId = tierToGroupId(tier)
-  if (groupId <= 0) {
-    console.warn(`[sub2api] tier=${tier} has no group_id mapped; skip`)
-    return
-  }
-
-  const tierGroups = configuredTierGroupIds()
-  const subscriptions = await adminFetch<AdminSubscriptionRow[]>(
-    `/api/v1/admin/users/${sub2apiUserId}/subscriptions`,
-  )
-  const now = Date.now()
-  const staleTargetSubs = subscriptions.filter((s) => s.group_id === groupId && !subscriptionIsActive(s, now))
-  for (const sub of staleTargetSubs) {
-    await adminFetch(`/api/v1/admin/subscriptions/${sub.id}`, { method: 'DELETE' })
-  }
-
-  const hasActiveTarget = subscriptions.some((s) => s.group_id === groupId && subscriptionIsActive(s, now))
-  if (!hasActiveTarget) {
-    await adminFetch('/api/v1/admin/subscriptions/assign', {
-      method: 'POST',
-      body: JSON.stringify({
-        user_id: sub2apiUserId,
-        group_id: groupId,
-        validity_days: TIER_SUBSCRIPTION_VALIDITY_DAYS,
-        notes: TIER_SUBSCRIPTION_NOTES,
-      }),
-    })
-  }
-
-  const keys = await adminFetch<AdminAPIKeyList>(
-    `/api/v1/admin/users/${sub2apiUserId}/api-keys?page=1&page_size=1000`,
-  )
-  for (const key of keys.items ?? []) {
-    if (key.group_id === groupId) continue
-    await adminFetch(`/api/v1/admin/api-keys/${key.id}`, {
-      method: 'PUT',
-      body: JSON.stringify({ group_id: groupId }),
-    })
-  }
-
-  const staleTierSubs = subscriptions.filter((s) => (
-    s.group_id !== groupId
-    && tierGroups.has(s.group_id)
-    && subscriptionIsActive(s, now)
-  ))
-  for (const sub of staleTierSubs) {
-    await adminFetch(`/api/v1/admin/subscriptions/${sub.id}`, {
-      method: 'DELETE',
-    })
   }
 }

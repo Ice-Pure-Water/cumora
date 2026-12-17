@@ -15,12 +15,27 @@ import {
   type AgentAgenda,
 } from '../agents/agenda.js'
 import { __setLlmClientOverrideForTesting } from '../llm.js'
+import { __setModelDirectoryForTesting } from '../model-config.js'
 import { pool } from '../db/pool.js'
 
 const { DONE_COLUMN_PATTERNS, renderAgendaForClassifier } = __test
 
 afterEach(() => {
   __setLlmClientOverrideForTesting(null)
+})
+
+__setModelDirectoryForTesting({
+  activeProviderId: 'test-provider',
+  providers: [{
+    id: 'test-provider',
+    providerType: 'openai-compatible',
+    providerName: 'Test provider',
+    baseUrl: 'https://provider.test/v1',
+    models: { agent: 'gpt-big', support: 'gpt-small', compaction: 'gpt-small', image: 'gpt-image', embedding: 'gpt-embed' },
+    apiKeyCiphertext: null,
+    catalogModels: [],
+    combinations: [],
+  }],
 })
 
 after(async () => {

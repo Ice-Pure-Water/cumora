@@ -146,6 +146,8 @@ export interface PersonaRow {
   style: string
   /** Per-agent model override; null = use system default. */
   model: string | null
+  /** Per-agent fast/support model override. */
+  fastModel?: string | null
   companyId: string
 }
 

@@ -17,6 +17,7 @@ import { createHmac, randomUUID } from 'node:crypto'
 import { ensureSchema } from '../db/migrate.js'
 import { pool } from '../db/pool.js'
 import { env } from '../env.js'
+import { initializeModelSettings } from '../model-config.js'
 
 let schemaReady: Promise<void> | null = null
 
@@ -109,6 +110,39 @@ export async function resetAllTables(): Promise<void> {
     // and syncing dozens of separate commits before every test.
     await pool.query(`TRUNCATE TABLE ${rows.map(({ name }) => name).join(', ')} CASCADE`)
   }
+  // Server model IDs now live in the same persistent model directory used by
+  // deployments. Integration LLM calls are stubbed, but still need valid
+  // workload model IDs to exercise the code up to their stubbed network edge.
+  await pool.query(
+    `DELETE FROM app_settings WHERE key = $1`,
+    ['cumora' + '.server_policy.v1'],
+  )
+  await pool.query(
+    `INSERT INTO app_settings (key, value, updated_at, updated_by)
+     VALUES ($1, $2::jsonb, NOW(), 'integration-test')
+     ON CONFLICT (key) DO UPDATE
+       SET value = EXCLUDED.value, updated_at = NOW(), updated_by = EXCLUDED.updated_by`,
+    ['cumora.server_model_config.v1', JSON.stringify({
+      activeProviderId: 'integration-provider',
+      providers: [{
+        id: 'integration-provider',
+        providerType: 'openai-compatible',
+        providerName: 'Integration provider',
+        baseUrl: 'https://model.test/v1',
+        models: {
+          agent: 'integration/main',
+          support: 'integration/fast',
+          compaction: 'integration/summary',
+          image: 'integration/image',
+          embedding: 'integration/embedding',
+        },
+        apiKeyCiphertext: null,
+        catalogModels: [],
+        combinations: [],
+      }],
+    })],
+  )
+  await initializeModelSettings()
 }
 
 /** Compute the HMAC signature the inbound webhook expects. Mirrors the

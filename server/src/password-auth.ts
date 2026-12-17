@@ -27,7 +27,7 @@ import {
 import { insertPersonalWorkspace } from './personal-workspace.js'
 import { getSettings, isAllowlistedAdmin } from './admin.js'
 import { joinAllHands, onboardStarterAgents } from './onboardCompany.js'
-import { companyTier } from './tier.js'
+import { getServerPolicy } from './server-policy.js'
 import { cloudComputerId, ensureCloudComputer } from './agents/computer/registry.js'
 import { provisionUser as provisionSub2apiUser, sub2apiConfigured } from './sub2api.js'
 
@@ -214,16 +214,14 @@ export async function registerWithPassword(args: {
     client.release()
   }
 
-  // Best-effort post-commit onboarding, mirroring the old OAuth signup path.
-  // Starter agents only go onto the managed cloud computer for paid tiers;
-  // the default 'free' tier is BYOA-only and seeds them when a computer is
-  // paired (see POST /api/computers/pair).
+  // New workspaces use the active Server policy for hosted Bot setup.
   if (companyId) {
     try {
-      if ((await companyTier(companyId)) !== 'free') {
-        await ensureCloudComputer(companyId)
-        await onboardStarterAgents(companyId, { computerId: cloudComputerId(companyId), engine: 'managed' })
-      }
+      const policy = await getServerPolicy()
+      if (policy.managedExecutionEnabled) await ensureCloudComputer(companyId)
+      await onboardStarterAgents(companyId, policy.managedExecutionEnabled
+        ? { computerId: cloudComputerId(companyId), engine: 'managed' }
+        : undefined)
     } catch (e) {
       console.warn('[auth] starter onboarding failed', e)
     }
@@ -239,7 +237,7 @@ export async function registerWithPassword(args: {
         cumoraUserId: userId,
         email,
         displayName,
-        tier: 'free',
+        quotaGroupId: (await getServerPolicy()).sub2apiGroupId,
       })
       await pool.query(
         `UPDATE users SET sub2api_user_id = $1, sub2api_api_key = $2 WHERE id = $3`,

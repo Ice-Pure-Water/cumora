@@ -21,7 +21,6 @@ import { pool } from '../../db/pool.js'
 import { audit } from '../../auth.js'
 import { CH_STATUS } from '../../redis.js'
 import { enqueueBroadcast, nudgeRealtimeOutbox } from '../../realtime-outbox.js'
-import { normalizeTier, type Tier } from '../../tier.js'
 import { signAgentToken } from '../runtime/jwt.js'
 import type { EngineModelCatalog, EngineModelOption, FastModelScope, ModelCatalogSource } from './model-catalog.js'
 
@@ -767,18 +766,34 @@ export async function mintAgentRuntimeToken(args: {
   return { token, expiresInSeconds: AGENT_TOKEN_TTL_SECONDS }
 }
 
+/** No deployment-wide model defaults exist. This exhaustive map keeps
+ *  engine discovery explicit and makes the local engine/provider responsible
+ *  for its own default when neither Agent nor Computer has a pin. */
+const ENGINE_DEPLOY_MODEL_DEFAULTS: Record<Exclude<EngineId, 'managed'>, null> = {
+  claude: null,
+  codex: null,
+  grok: null,
+  cursor: null,
+  opencode: null,
+  pi: null,
+  gemini: null,
+  qwen: null,
+  antigravity: null,
+  zcode: null,
+  maka: null,
+  omp: null,
+}
+
 /** Agents assigned to a computer — the daemon's discovery list on boot.
  *  Includes the per-agent big-brain (`model`) + small-brain (`fastModel`)
  *  overrides so the daemon can pass them to the engine.
  *
  *  When a row has no explicit model, the computer's engine_defaults take
- *  precedence; then a reported custom-Claude provider default; then fall back
- *  to the deploy-level default (CUMORA_DEFAULT_CLAUDE_MODEL / etc.) so every
- *  BYOA daemon without a custom provider gets a consistent pin. Critical: a
- *  model upgrade in the underlying CLI (e.g. claude 4.7 → 4.8) silently
- *  changes agent behavior on every user's machine unless we pin here. A custom
- *  provider can explicitly make its unnamed local default authoritative so a
- *  vendor-specific deploy pin never crosses into the wrong namespace. */
+ *  precedence. Otherwise the engine's own local configuration owns the model
+ *  default; deployment environment variables are not a model configuration
+ *  source. A custom provider can explicitly make its unnamed local default
+ *  authoritative so another engine's default never crosses into the wrong
+ *  namespace. */
 export async function listAgentsForComputer(computerId: string, supportsProviderProfiles = false): Promise<
   Array<{ id: string; name: string; role: string | null; systemPrompt: string | null; engine: EngineId | null; model: string | null; fastModel: string | null; providerProfile: string | null; nativeFastMode: boolean; modelCatalog?: EngineModelCatalog }>
 > {
@@ -800,25 +815,12 @@ export async function listAgentsForComputer(computerId: string, supportsProvider
       ORDER BY p.name ASC`,
     [computerId, supportsProviderProfiles],
   )
-  const claudeDefault = process.env.CUMORA_DEFAULT_CLAUDE_MODEL?.trim() || null
-  const codexDefault = process.env.CUMORA_DEFAULT_CODEX_MODEL?.trim() || null
-  const grokDefault = process.env.CUMORA_DEFAULT_GROK_MODEL?.trim() || null
-  const cursorDefault = process.env.CUMORA_DEFAULT_CURSOR_MODEL?.trim() || null
-  const openCodeDefault = process.env.CUMORA_DEFAULT_OPENCODE_MODEL?.trim() || null
-  const piDefault = process.env.CUMORA_DEFAULT_PI_MODEL?.trim() || null
-  const geminiDefault = process.env.CUMORA_DEFAULT_GEMINI_MODEL?.trim() || null
-  const qwenDefault = process.env.CUMORA_DEFAULT_QWEN_MODEL?.trim() || null
-  const antigravityDefault = process.env.CUMORA_DEFAULT_ANTIGRAVITY_MODEL?.trim() || null
-  const zcodeDefault = process.env.CUMORA_DEFAULT_ZCODE_MODEL?.trim() || null
-  // omp's catalog is whatever providers the operator's own ~/.omp/agent config
-  // reaches, so there is no universal default to name — only a deploy pin.
-  const ompDefault = process.env.CUMORA_DEFAULT_OMP_MODEL?.trim() || null
   return rows.map((r) => {
     const { availableEngines, detectedEngines, engineDefaults, ...agent } = r
     const localCatalog = sanitizeDetectedEngines(detectedEngines, availableEngines ?? [])
       .find((entry) => entry.id === agent.engine)?.modelCatalog
-    // A profile's endpoint owns its model namespace: neither the computer's
-    // engine_defaults nor the deploy-level pin may name a model for it.
+    // A profile's endpoint owns its model namespace, so the computer's engine
+    // default must not name a model for it.
     if (agent.providerProfile) return { ...agent, ...(localCatalog ? { modelCatalog: localCatalog } : {}) }
     // Parse the engine_defaults JSONB
     const defaults = (engineDefaults && typeof engineDefaults === 'object'
@@ -835,40 +837,20 @@ export async function listAgentsForComputer(computerId: string, supportsProvider
         fastModel: agent.fastModel ?? engineDefaultsForAgent?.fastModel ?? null,
       }
     }
-    // Apply engine_defaults before deploy-level defaults
+    // Apply the computer's explicit per-engine defaults; otherwise the local
+    // engine keeps its own default. Deployment environment variables never
+    // provide model IDs.
     const modelWithEngineDefault = agent.model ?? engineDefaultsForAgent?.model ?? null
     const fastModelWithEngineDefault = agent.fastModel ?? engineDefaultsForAgent?.fastModel ?? null
-    if (modelWithEngineDefault) {
-      return { ...agent, ...(localCatalog ? { modelCatalog: localCatalog } : {}), model: modelWithEngineDefault, fastModel: fastModelWithEngineDefault }
+    const dflt = agent.engine && agent.engine !== 'managed'
+      ? ENGINE_DEPLOY_MODEL_DEFAULTS[agent.engine]
+      : null
+    return {
+      ...agent,
+      ...(localCatalog ? { modelCatalog: localCatalog } : {}),
+      model: modelWithEngineDefault ?? dflt,
+      fastModel: fastModelWithEngineDefault,
     }
-    const dflt = r.engine === 'codex'
-      ? codexDefault
-      : r.engine === 'claude'
-        ? claudeDefault
-        : r.engine === 'grok'
-          ? grokDefault
-          : r.engine === 'cursor'
-            ? cursorDefault
-            : r.engine === 'opencode'
-              ? openCodeDefault
-              : r.engine === 'pi'
-                ? piDefault
-                : r.engine === 'gemini'
-                  ? geminiDefault
-                  : r.engine === 'qwen'
-                    ? qwenDefault
-                    : r.engine === 'antigravity'
-                      ? antigravityDefault
-                      : r.engine === 'zcode'
-                        ? zcodeDefault
-                        : r.engine === 'maka'
-                          ? null
-                          : r.engine === 'omp'
-                            ? ompDefault
-                            : null
-    return dflt
-      ? { ...agent, ...(localCatalog ? { modelCatalog: localCatalog } : {}), model: dflt, fastModel: fastModelWithEngineDefault }
-      : { ...agent, ...(localCatalog ? { modelCatalog: localCatalog } : {}), fastModel: fastModelWithEngineDefault }
   })
 }
 
@@ -947,8 +929,8 @@ export interface ResolvedAgentHost {
   companyId: string
   /** Opaque placement generation bound into every runtime token. */
   runtimeAssignmentId: string
-  /** Tenant tier read in the same database snapshot as the host assignment. */
-  tier: Tier
+  /** Whether this Server permits managed execution, read with the assignment. */
+  managedExecutionEnabled: boolean
 }
 
 export interface MissingAgentHost {
@@ -983,11 +965,7 @@ function isComputerKind(value: unknown): value is ComputerKind {
 /** Resolve where an agent runs + its company. Not cached. Group-message
  *  fan-out calls this once per recipient, before it knows whether that
  *  recipient already has a live subscriber, so this is on the hot path.
- *  The SQL is a participant lookup plus a LATERAL owner-tier join ordered
- *  by `company_members.joined_at`, not a single primary-key probe. An
- *  in-process cache would also go stale independently on each replica
- *  when an agent is reassigned or a tier changes. LEFT JOIN so an unassigned
- *  agent (computer_id NULL) still returns its companyId with a null kind.
+ *  LEFT JOIN so an unassigned agent still returns its companyId with a null kind.
  *
  *  Do not throw lookup failures into the same shape as "missing": callers route
  *  execution from this result, so every state is explicit and exhaustively
@@ -1007,7 +985,7 @@ export async function resolveAgentHost(
       kind: string | null
       revoked_at: Date | null
       resolved_company_id: string | null
-      tier: string | null
+      managed_execution_enabled: boolean | null
     }>(
       `SELECT p.company_id,
               p.computer_id,
@@ -1017,19 +995,12 @@ export async function resolveAgentHost(
               c.kind,
               c.revoked_at,
               company.id AS resolved_company_id,
-              COALESCE(owner_user.tier, owner_member.tier, 'free') AS tier
+              COALESCE((SELECT (s.value->>'managedExecutionEnabled')::boolean
+                          FROM app_settings s
+                         WHERE s.key = 'cumora' || '.server_policy.v1'), TRUE) AS managed_execution_enabled
          FROM participants p
          LEFT JOIN computers c ON c.id = p.computer_id
          LEFT JOIN companies company ON company.id = p.company_id
-         LEFT JOIN users owner_user ON owner_user.id = company.owner_user_id
-         LEFT JOIN LATERAL (
-           SELECT u.tier
-             FROM company_members cm
-             JOIN users u ON u.id = cm.user_id
-            WHERE cm.company_id = company.id AND cm.role = 'owner'
-            ORDER BY cm.joined_at ASC
-            LIMIT 1
-         ) owner_member ON TRUE
         WHERE p.id = $1
           AND p.kind = 'agent'
           AND p.departed_at IS NULL
@@ -1074,7 +1045,7 @@ export async function resolveAgentHost(
       computerId: row.computer_id,
       companyId: row.company_id,
       runtimeAssignmentId: row.runtime_assignment_id,
-      tier: normalizeTier(row.tier),
+      managedExecutionEnabled: row.managed_execution_enabled ?? true,
     }
   } catch (cause) {
     return {
@@ -1107,11 +1078,11 @@ export function managedPodPlacement(
       reason: `managed pod denied: agent is assigned to a ${resolution.kind} computer`,
     }
   }
-  if (resolution.tier === 'free') {
+  if (!resolution.managedExecutionEnabled) {
     return {
       status: 'denied',
       code: 'placement_denied',
-      reason: 'managed pod denied: free tier is BYOA-only',
+      reason: 'managed execution is disabled by the server administrator',
     }
   }
   return {

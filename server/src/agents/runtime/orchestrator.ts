@@ -294,12 +294,10 @@ function podManifest(args: {
   image: string
   serverUrl: string
   openaiKey: string
-  /** Optional override for the OpenAI base URL. When set, the agent
-   *  pod's OpenAI SDK calls go to this base instead of api.openai.com.
-   *  Used to route per-agent LLM traffic through sub2api. The pod's
-   *  pre-baked OpenAI SDK reads OPENAI_BASE_URL automatically. */
+  /** Provider base URL carried from the active model directory snapshot. */
   openaiBaseUrl: string
   models?: { agent: string; support: string; compaction: string; image: string; embedding: string }
+  modelDirectory?: string
   idleMs: number
   noWorkMs: number
 }): string {
@@ -421,22 +419,9 @@ spec:
     - name: CUMORA_AGENT_RUNTIME_TOKEN
       value: |-
 ${indent(args.token)}
-    - name: OPENAI_API_KEY
+    - name: CUMORA_SERVER_MODEL_SETTINGS
       value: |-
-${indent(args.openaiKey)}
-    - name: OPENAI_BASE_URL
-      value: |-
-${indent(args.openaiBaseUrl)}
-    - name: OPENAI_MODEL
-      value: ${yamlQuote(args.models?.agent ?? env.OPENAI_MODEL)}
-    - name: OPENAI_MODEL_SUPPORT
-      value: ${yamlQuote(args.models?.support ?? env.OPENAI_MODEL_SUPPORT)}
-    - name: OPENAI_COMPACTION_MODEL
-      value: ${yamlQuote(args.models?.compaction ?? env.OPENAI_COMPACTION_MODEL)}
-    - name: OPENAI_IMAGE_MODEL
-      value: ${yamlQuote(args.models?.image ?? env.OPENAI_IMAGE_MODEL)}
-    - name: OPENAI_EMBEDDING_MODEL
-      value: ${yamlQuote(args.models?.embedding ?? env.OPENAI_EMBEDDING_MODEL)}
+${indent(args.modelDirectory ?? '')}
   # Spot/Preemptible toleration: GKE Spot VM nodes are tainted
   # cloud.google.com/gke-spot=true:NoSchedule by default so cluster-
   # critical pods don't accidentally land on them. Agent pods are
@@ -1091,6 +1076,7 @@ export type EnsurePodResult =
         | 'agent_not_found'
         | 'placement_lookup_failed'
         | 'placement_denied'
+        | 'model_provider_unconfigured'
         | 'network_policy_missing'
         | 'network_policy_invalid'
         | 'network_policy_lookup_failed'
@@ -1333,12 +1319,9 @@ async function ensurePodImpl(agentId: string): Promise<EnsurePodResult> {
   })
 
   // Resolve the workspace's per-user sub2api key so this pod's LLM
-  // traffic counts against that user's quota. Falls back to the
-  // legacy single OPENAI_API_KEY when sub2api isn't configured OR the
-  // workspace owner hasn't been provisioned yet. The same logic lives
-  // in llm.ts but pods don't share memory with the server process —
-  // we have to bake the resolved key into the manifest env at
-  // pod-spawn time.
+  // traffic counts against that user's quota. Otherwise use the active
+  // server model directory. Pods don't share memory with the server
+  // process, so the resolved directory is injected as a runtime snapshot.
   const serverModels = await runtimeServerModelSettings()
   let resolvedKey = serverModels.apiKey
   let resolvedBaseUrl = serverModels.baseUrl // empty → OpenAI SDK uses its default (api.openai.com/v1)
@@ -1357,6 +1340,16 @@ async function ensurePodImpl(agentId: string): Promise<EnsurePodResult> {
       }
     } catch (e) {
       console.warn(`[orchestrator] sub2api key lookup failed for ${persona.companyId}; legacy fallback`, e instanceof Error ? e.message : e)
+    }
+  }
+  if (!resolvedKey || !serverModels.models.agent) {
+    return {
+      created: false,
+      ok: false,
+      code: 'model_provider_unconfigured',
+      reason: !resolvedKey
+        ? 'server model provider is not configured; open Admin → Models and configure a provider'
+        : 'server agent model is not configured; open Admin → Models and choose a model',
     }
   }
 
@@ -1394,6 +1387,15 @@ async function ensurePodImpl(agentId: string): Promise<EnsurePodResult> {
     openaiKey: resolvedKey,
     openaiBaseUrl: resolvedBaseUrl,
     models: serverModels.models,
+    modelDirectory: JSON.stringify({
+      providerId: serverModels.providerId,
+      providerType: serverModels.providerType,
+      providerName: serverModels.providerName,
+      baseUrl: resolvedBaseUrl,
+      models: serverModels.models,
+      combinations: serverModels.combinations,
+      apiKey: resolvedKey,
+    }),
     idleMs: env.AGENT_IDLE_MS,
     noWorkMs: env.AGENT_NO_WORK_MS,
   })

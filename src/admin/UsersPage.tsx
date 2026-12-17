@@ -1,9 +1,8 @@
 /**
- * Users — paginated, searchable, with inline detail expand + tier /
- * admin toggles per row.
+ * Users — paginated, searchable, with inline detail expand and admin controls.
  */
 import { useCallback, useEffect, useState } from 'react'
-import { adminApi, type AdminUser, type AdminUserDetail, type AdminStats, type Tier } from './api'
+import { adminApi, type AdminUser, type AdminUserDetail, type AdminStats } from './api'
 import { Pager } from './Pager'
 import { useAuth } from '@/stores/auth'
 import { useT } from '@/lib/i18n'
@@ -14,7 +13,6 @@ export function UsersPage({ stats }: { stats: AdminStats | null }) {
   const t = useT()
   const meId = useAuth((s) => s.user?.id ?? null)
   const [q, setQ] = useState('')
-  const [tier, setTier] = useState<Tier | ''>('')
   const [items, setItems] = useState<AdminUser[]>([])
   const [total, setTotal] = useState(0)
   const [offset, setOffset] = useState(0)
@@ -25,30 +23,19 @@ export function UsersPage({ stats }: { stats: AdminStats | null }) {
   const load = useCallback(async (nextOffset: number) => {
     setLoading(true); setErr(null)
     try {
-      const r = await adminApi.listUsers({ q, tier, limit: PAGE, offset: nextOffset })
+      const r = await adminApi.listUsers({ q, limit: PAGE, offset: nextOffset })
       setItems(r.items); setTotal(r.total); setOffset(r.offset)
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e))
     } finally { setLoading(false) }
-  }, [q, tier])
+  }, [q])
 
   // Reload on search/filter change with a light debounce so each keystroke
   // doesn't spam the API.
   useEffect(() => {
     const t = setTimeout(() => { void load(0) }, q ? 250 : 0)
     return () => clearTimeout(t)
-  }, [q, tier, load])
-
-  const onTierChange = async (u: AdminUser, next: Tier) => {
-    if (u.tier === next) return
-    try {
-      const updated = await adminApi.patchUser(u.id, { tier: next })
-      setItems((rows) => rows.map((r) => (r.id === u.id ? updated : r)))
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e)
-      alert(t('users.tierUpdateFailed', { error: msg }))
-    }
-  }
+  }, [q, load])
 
   const onAdminToggle = async (u: AdminUser) => {
     if (u.id === meId && u.isAdmin) {
@@ -101,7 +88,7 @@ export function UsersPage({ stats }: { stats: AdminStats | null }) {
           <h1 className="admin-h1">{t('users.title')}</h1>
           <div className="admin-sub">
             {stats
-              ? t('users.statsSummary', { total: stats.users.total, admins: stats.users.admins, free: stats.users.tiers.free, pro: stats.users.tiers.pro, max: stats.users.tiers.max })
+              ? t('users.statsSummary', { total: stats.users.total, admins: stats.users.admins })
               : <>&nbsp;</>}
           </div>
         </div>
@@ -110,12 +97,6 @@ export function UsersPage({ stats }: { stats: AdminStats | null }) {
             type="search" placeholder={t('users.searchPh')} className="admin-input"
             value={q} onChange={(e) => setQ(e.target.value)}
           />
-          <select className="admin-select" value={tier} onChange={(e) => setTier(e.target.value as Tier | '')}>
-            <option value="">{t('users.allTiers')}</option>
-            <option value="free">{t('users.tierFree')}</option>
-            <option value="pro">{t('users.tierPro')}</option>
-            <option value="max">{t('users.tierMax')}</option>
-          </select>
         </div>
       </header>
 
@@ -124,7 +105,6 @@ export function UsersPage({ stats }: { stats: AdminStats | null }) {
       <div className="admin-table">
         <div className="admin-thead">
           <div>{t('users.colUser')}</div>
-          <div>{t('users.colTier')}</div>
           <div>{t('users.colAdmin')}</div>
           <div>{t('users.colCompanies')}</div>
           <div>{t('users.colJoined')}</div>
@@ -136,7 +116,6 @@ export function UsersPage({ stats }: { stats: AdminStats | null }) {
           <UserRow
             key={u.id} u={u} expanded={expandedId === u.id}
             onToggleExpand={() => setExpandedId((cur) => (cur === u.id ? null : u.id))}
-            onTierChange={(t) => onTierChange(u, t)}
             onAdminToggle={() => onAdminToggle(u)}
             onSuspendToggle={() => onSuspendToggle(u)}
             isMe={u.id === meId}
@@ -149,11 +128,10 @@ export function UsersPage({ stats }: { stats: AdminStats | null }) {
   )
 }
 
-function UserRow({ u, expanded, onToggleExpand, onTierChange, onAdminToggle, onSuspendToggle, isMe }: {
+function UserRow({ u, expanded, onToggleExpand, onAdminToggle, onSuspendToggle, isMe }: {
   u: AdminUser
   expanded: boolean
   onToggleExpand: () => void
-  onTierChange: (t: Tier) => void
   onAdminToggle: () => void
   onSuspendToggle: () => Promise<AdminUser | null>
   isMe: boolean
@@ -200,14 +178,6 @@ function UserRow({ u, expanded, onToggleExpand, onTierChange, onAdminToggle, onS
             </div>
             <div className="admin-cell-user-email">{u.email}</div>
           </div>
-        </div>
-        <div onClick={(e) => e.stopPropagation()} data-label={t('users.colTier')}>
-          <select className="admin-select admin-select-sm"
-            value={u.tier} onChange={(e) => onTierChange(e.target.value as Tier)}>
-            <option value="free">{t('users.tierFree')}</option>
-            <option value="pro">{t('users.tierPro')}</option>
-            <option value="max">{t('users.tierMax')}</option>
-          </select>
         </div>
         <div onClick={(e) => e.stopPropagation()} data-label={t('users.colAdmin')}>
           <button

@@ -25,7 +25,7 @@ const paidCloudRow = {
   kind: 'cloud',
   revoked_at: null,
   resolved_company_id: 'co-1',
-  tier: 'pro',
+  managed_execution_enabled: true,
 }
 
 after(async () => {
@@ -53,7 +53,7 @@ test('resolveAgentHost distinguishes a missing agent from an unassigned paid age
     computerId: null,
     companyId: 'co-1',
     runtimeAssignmentId: 'assignment-1',
-    tier: 'pro',
+    managedExecutionEnabled: true,
   })
 })
 
@@ -90,7 +90,7 @@ test('managedPodPlacement permits only paid managed or explicit unassigned hosts
     computerId: 'cloud-co-1',
     companyId: 'co-1',
     runtimeAssignmentId: 'assignment-1',
-    tier: 'pro' as const,
+    managedExecutionEnabled: true,
     ...overrides,
   })
 
@@ -102,7 +102,7 @@ test('managedPodPlacement permits only paid managed or explicit unassigned hosts
   })
   assert.equal(managedPodPlacement(found({ kind: 'local' })).status, 'denied')
   assert.equal(managedPodPlacement(found({ kind: 'vps' })).status, 'denied')
-  assert.equal(managedPodPlacement(found({ tier: 'free' })).status, 'denied')
+  assert.equal(managedPodPlacement(found({ managedExecutionEnabled: false })).status, 'denied')
   assert.equal(managedPodPlacement({ status: 'missing' }).status, 'denied')
 })
 

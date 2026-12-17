@@ -10,6 +10,7 @@ import { MobileConvene } from './MobileConvene'
 import { MobileLibrary } from './MobileLibrary'
 import { MobileAgents } from './MobileAgents'
 import { MobileMe } from './MobileMe'
+import { PersonalWorkspaceView } from '@/desktop/PersonalWorkspaceView'
 import { DocumentEditor } from '@/components/DocumentEditor'
 import { BoardPeekContent, CalendarEventPeekContent } from '@/components/ArtifactPeekContent'
 import { useDocuments } from '@/stores/documents'
@@ -285,6 +286,15 @@ export function MobileApp() {
               initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
               transition={fadeTransition}>
               <ViewBoundary name="Library"><MobileLibrary /></ViewBoundary>
+            </motion.div>
+          )}
+
+          {/* Personal workspace remains available without a Server connection. */}
+          {view === 'personal' && (
+            <motion.div key="personal" className="absolute inset-0"
+              initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+              transition={fadeTransition}>
+              <ViewBoundary name="Personal workspace"><PersonalWorkspaceView mobile /></ViewBoundary>
             </motion.div>
           )}
 

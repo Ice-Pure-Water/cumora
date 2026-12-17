@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, getPairingServerOrigin, type AgentInput } from '@/api/client'
-import { isNativePlatform } from '@/lib/native'
+import { api, getPairingServerOrigin, type AgentInput, type ApiModelDirectory } from '@/api/client'
 import { useParticipants } from '@/stores/participants'
 import { useComputers } from '@/stores/computers'
 import { useConversations } from '@/stores/conversations'
@@ -64,6 +63,7 @@ export function AgentEditor({ agent, onClose, onSaved }: Props) {
   const [model, setModel] = useState(agent?.model ?? '')
   const [fastModel, setFastModel] = useState(agent?.fastModel ?? '')
   const [nativeFastMode, setNativeFastMode] = useState(agent?.nativeFastMode ?? false)
+  const [modelDirectory, setModelDirectory] = useState<ApiModelDirectory | null>(null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [avatarUrl, setAvatarUrl] = useState<string | null>(agent?.avatarUrl ?? null)
@@ -76,18 +76,13 @@ export function AgentEditor({ agent, onClose, onSaved }: Props) {
   // newly opened editor gets a fresh key. The server binds it to the payload.
   const createRequestId = useRef(newCreateRequestId())
 
-  // "Runs on" — which Computer hosts this agent. Cloud = managed engine.
-  // Free tier is BYOA-only: it has no real Cumora Cloud computer; we show a
-  // LOCKED "Cumora Cloud (Pro)" upsell instead and never default/select it.
-  const activeTier = useAuth((s) => s.companies.find((c) => c.id === s.activeCompanyId)?.tier)
-  const isFreeTier = activeTier === 'free'
+  const managedExecutionEnabled = useAuth((s) => s.serverCapabilities?.managedExecution ?? true)
   const computersById = useComputers((s) => s.byId)
   const computers = Object.values(computersById)
     .sort((a, b) => (a.kind === 'cloud' ? 0 : 1) - (b.kind === 'cloud' ? 0 : 1) || a.name.localeCompare(b.name))
   const cloud = computers.find((c) => c.kind === 'cloud')
   const firstByoa = computers.find((c) => c.kind !== 'cloud')
-  // Default for a NEW agent: paid → Cumora Cloud; free → first paired computer.
-  const [computerId, setComputerId] = useState(agent?.computerId ?? (isFreeTier ? firstByoa?.id : cloud?.id) ?? '')
+  const [computerId, setComputerId] = useState(agent?.computerId ?? (managedExecutionEnabled ? cloud?.id : firstByoa?.id) ?? '')
   const [engineChoice, setEngineChoice] = useState(
     initialEngineChoice(agent, agent?.computerId ? computersById[agent.computerId] : undefined),
   )
@@ -131,10 +126,9 @@ export function AgentEditor({ agent, onClose, onSaved }: Props) {
     engineDefault: engineDefaultModel,
     catalog: modelCatalog,
   })
-  // A configured computer default is authoritative, so it needs no label. The
-  // catalog's default is only this computer's CLI setting — a deployment pin can
-  // still win — so that one names its source instead of promising the model, and
-  // it is quoted only when the catalog itself can be vouched for.
+  // A configured Computer default is authoritative, so it needs no label. A
+  // local catalog default is only the CLI's own setting, so name its source
+  // rather than promising that it will be used over an explicit Agent/Computer pin.
   const reportedDefault = (reported: string | null | undefined) =>
     modelCatalogTrust === 'reported' && reported ? t('agent.modelLocalDefault', { model: reported }) : undefined
   // The Cumora-side pin is applied by the server, so it is quoted even when the
@@ -174,12 +168,36 @@ export function AgentEditor({ agent, onClose, onSaved }: Props) {
       : modelCatalogTrust === 'guessed' ? t('agent.modelCatalogGuessed')
       : modelCatalogTrust === 'unverified' ? t('agent.modelCatalogUnverified')
         : ''
+  const cloudCombination = !isByoa ? modelDirectory?.combinations.find((entry) => `combo:${entry.id}` === model) ?? null : null
+  const cloudModelOptions: Array<ComboboxOption<string>> = [
+    {
+      value: '',
+      label: t('agent.followServerDefault'),
+      hint: modelDirectory?.models.agent || undefined,
+    },
+    ...(modelDirectory?.combinations ?? []).map((entry) => ({
+      value: `combo:${entry.id}`,
+      label: t('agent.modelCombinationOption', { name: entry.name }),
+      hint: [entry.models.agent, entry.models.support, entry.models.compaction].filter(Boolean).join(' · '),
+    })),
+    ...(modelDirectory?.catalogModels ?? []).map((id) => ({
+      value: id,
+      label: id,
+    })),
+  ]
   const origin = getPairingServerOrigin()
   const repairCommand = repairCode
     ? `npx cumora@latest agent computer --pair ${repairCode}${origin ? ` --server ${origin}` : ''}`
     : ''
 
   useEffect(() => { void useComputers.getState().refresh() }, [])
+  useEffect(() => {
+    let cancelled = false
+    void api.getModelDirectory()
+      .then((directory) => { if (!cancelled) setModelDirectory(directory) })
+      .catch(() => { if (!cancelled) setModelDirectory(null) })
+    return () => { cancelled = true }
+  }, [])
   useEffect(() => {
     if (!agent || engineTouched.current) return
     const host = agent.computerId ? computersById[agent.computerId] : undefined
@@ -209,9 +227,9 @@ export function AgentEditor({ agent, onClose, onSaved }: Props) {
   // free → the first paired computer (never cloud).
   useEffect(() => {
     if (computerId) return
-    if (isFreeTier && firstByoa) { setComputerId(firstByoa.id); setEngineChoice(INHERIT_ENGINE) }
-    else if (!isFreeTier && cloud) { setComputerId(cloud.id); setEngineChoice(INHERIT_ENGINE) }
-  }, [cloud, firstByoa, computerId, isFreeTier])
+    if (managedExecutionEnabled && cloud) { setComputerId(cloud.id); setEngineChoice(INHERIT_ENGINE) }
+    else if (firstByoa) { setComputerId(firstByoa.id); setEngineChoice(INHERIT_ENGINE) }
+  }, [cloud, firstByoa, computerId, managedExecutionEnabled])
 
   // Model pins and paid speed preferences belong to the selected engine/account.
   const clearModelPins = (): void => {
@@ -240,8 +258,8 @@ export function AgentEditor({ agent, onClose, onSaved }: Props) {
     setErr(null)
     setBusy(true)
     try {
-      const target = computerId || cloud?.id
-      const current = agent?.computerId ?? cloud?.id
+      const target = computerId || (managedExecutionEnabled ? cloud?.id : undefined)
+      const current = agent?.computerId ?? (managedExecutionEnabled ? cloud?.id : undefined)
       const targetComputer = target ? computersById[target] : undefined
       const isByoaTarget = !!targetComputer && targetComputer.kind !== 'cloud'
       const inherit = !providerProfile && engineChoice === INHERIT_ENGINE
@@ -433,7 +451,9 @@ export function AgentEditor({ agent, onClose, onSaved }: Props) {
             label={isByoa ? t('agent.modelLabelByoa') : t('agent.modelLabel')}
             hint={isByoa
               ? [t('agent.modelHintByoaCatalog'), catalogNotice].filter(Boolean).join(' ')
-              : t('agent.modelHintCloud')}
+              : modelDirectory?.configured
+                ? t('agent.modelHintCloudDirectory')
+                : t('agent.modelHintCloudUnconfigured')}
           >
             {isByoa ? (
               <Combobox
@@ -446,14 +466,28 @@ export function AgentEditor({ agent, onClose, onSaved }: Props) {
                 customLabel={(value) => t('agent.useCustomModel', { model: value })}
               />
             ) : (
-              <Input
-                type="text"
-                value={model}
-                onChange={(e) => setModel(e.target.value)}
-                placeholder={t('agent.defaultPh')}
-                className="font-mono"
-                spellCheck={false}
-              />
+              <>
+                <Combobox
+                  ariaLabel={t('agent.modelLabel')}
+                  value={model}
+                  onValueChange={(value) => {
+                    setModel(value)
+                    if (value.startsWith('combo:')) setFastModel('')
+                  }}
+                  options={cloudModelOptions}
+                  searchPlaceholder={t('agent.searchModels')}
+                  allowCustom
+                  customLabel={(value) => t('agent.useCustomModel', { model: value })}
+                />
+                {cloudCombination && (
+                  <div className="mt-2 rounded-[10px] px-3 py-2 text-[11.5px] text-ink-500" style={{ background: 'var(--sky2-50)', border: '1px solid var(--ink-100)' }}>
+                    <span className="font-semibold text-ink-700">{t('agent.modelCombinationSummary', { name: cloudCombination.name })}</span>
+                    <span className="ml-1 font-mono">{cloudCombination.models.agent}</span>
+                    {cloudCombination.models.support && <span className="ml-2">{t('agent.modelCombinationSupport', { model: cloudCombination.models.support })}</span>}
+                    {cloudCombination.models.compaction && <span className="ml-2">{t('agent.modelCombinationCompaction', { model: cloudCombination.models.compaction })}</span>}
+                  </div>
+                )}
+              </>
             )}
           </Field>
 
@@ -495,21 +529,14 @@ export function AgentEditor({ agent, onClose, onSaved }: Props) {
               value={computerId}
               onValueChange={changeComputer}
               options={[
-                // Free tier has no real Cumora Cloud computer — filter any out
-                // (defensive) and append a locked Pro upsell entry instead.
-                // NOT on native: App Store Guideline 3.1.1 forbids referencing
-                // a paid tier that isn't purchasable in-app via IAP, so the
-                // iOS/Android builds omit the upsell entirely.
                 ...computers
-                  .filter((c) => !(isFreeTier && c.kind === 'cloud'))
+                  .filter((c) => managedExecutionEnabled || c.kind !== 'cloud')
                   .map((c) => ({
                     value: c.id,
                     label: `${c.kind === 'cloud' ? '☁' : c.kind === 'vps' ? '🖥' : '💻'} ${c.name}`
                       + (c.kind !== 'cloud' && c.status !== 'online' ? ` ${t('agent.offlineSuffix')}` : ''),
+                    disabled: c.kind === 'cloud' && !managedExecutionEnabled,
                   })),
-                ...(isFreeTier && !isNativePlatform()
-                  ? [{ value: '__cloud_pro__', label: t('agent.upgradeToPro'), disabled: true }]
-                  : []),
               ]}
             />
             {selectedComputer && selectedComputer.kind !== 'cloud' && (

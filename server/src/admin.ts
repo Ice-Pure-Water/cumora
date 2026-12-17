@@ -24,10 +24,10 @@ import { env } from './env.js'
 import type { AuthedRequest } from './auth.js'
 import { audit, gravatarUrlForEmail } from './auth.js'
 import { onboardStarterAgents, joinAllHands } from './onboardCompany.js'
-import { companyTier } from './tier.js'
+import { getServerPolicy } from './server-policy.js'
 import { ensureCloudComputer, cloudComputerId } from './agents/computer/registry.js'
 import { insertPersonalWorkspace } from './personal-workspace.js'
-import { provisionUser as provisionSub2apiUser, sub2apiConfigured, setUserTier } from './sub2api.js'
+import { provisionUser as provisionSub2apiUser, sub2apiConfigured } from './sub2api.js'
 import { formatAddress, mintMessageId, sendViaProvider } from './email.js'
 
 /* ============== Bootstrap admin allow-list ============== */
@@ -577,14 +577,12 @@ export async function approveWaitlist(waitlistId: string, decidedBy: string): Pr
 
     // Post-commit side effects — same best-effort pattern as oauth.ts.
     if (companyId) {
-      // Free tier is BYOA-only: defer its starter team until the user pairs a
-      // computer (onboarding). Paid tiers get the cloud starters now. (Same
-      // rule as oauth.ts / POST /api/companies.)
       try {
-        if ((await companyTier(companyId)) !== 'free') {
-          await ensureCloudComputer(companyId)
-          await onboardStarterAgents(companyId, { computerId: cloudComputerId(companyId), engine: 'managed' })
-        }
+        const policy = await getServerPolicy()
+        if (policy.managedExecutionEnabled) await ensureCloudComputer(companyId)
+        await onboardStarterAgents(companyId, policy.managedExecutionEnabled
+          ? { computerId: cloudComputerId(companyId), engine: 'managed' }
+          : undefined)
       } catch (e) { console.warn('[admin] starter onboarding failed', e) }
       try { await joinAllHands({ companyId, participantId: userId }) } catch (e) { console.warn('[admin] join all-hands failed', e) }
     }
@@ -595,7 +593,7 @@ export async function approveWaitlist(waitlistId: string, decidedBy: string): Pr
           cumoraUserId: userId,
           email: row.email,
           displayName: row.display_name,
-          tier: 'free',
+          quotaGroupId: (await getServerPolicy()).sub2apiGroupId,
         })
         await pool.query(
           `UPDATE users SET sub2api_user_id = $1, sub2api_api_key = $2 WHERE id = $3`,
@@ -732,32 +730,4 @@ export async function unsuspendUser(args: {
     userId: args.adminId,
     detail: { targetUserId: args.userId },
   })
-}
-
-/* ============== Tier change (admin-driven) ============== */
-
-/** Set a user's tier in cumora DB AND mirror to sub2api. Used by the
- *  user-detail UI. If the sub2api mirror exists, it is the quota
- *  enforcement layer, so a failed mirror must fail the admin action
- *  instead of reporting success while the gateway keeps the old tier. */
-export async function changeUserTier(userId: string, tier: 'free' | 'pro' | 'max'): Promise<void> {
-  const { rows } = await pool.query<{ sub2api_user_id: number | null }>(
-    `SELECT sub2api_user_id FROM users WHERE id = $1`,
-    [userId],
-  )
-  if (rows.length === 0) throw new HttpError(404, 'user not found')
-  const sub2 = rows[0].sub2api_user_id
-  if (sub2 && sub2apiConfigured()) {
-    try {
-      await setUserTier(sub2, tier)
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e)
-      console.warn(`[admin] sub2api tier swap failed for user ${userId}`, msg)
-      throw new HttpError(502, `sub2api tier sync failed: ${msg}`)
-    }
-  }
-  // Clear any mobile-trial stamp: a manual tier change supersedes the trial,
-  // and a leftover stamp would let the trial-sweep worker auto-downgrade a
-  // genuinely-upgraded user when the old trial window lapses.
-  await pool.query(`UPDATE users SET tier = $2, pro_trial_expires_at = NULL WHERE id = $1`, [userId, tier])
 }

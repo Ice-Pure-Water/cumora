@@ -9,8 +9,9 @@
 #   kubectl create secret generic cumora \
 #     --from-literal=DATABASE_URL='postgres://USER:PASS@host.docker.internal:5432/cumora' \
 #     --from-literal=REDIS_URL='redis://host.docker.internal:6379' \
-#     --from-literal=OPENAI_API_KEY='sk-...' \
 #     --from-literal=AGENT_RUNTIME_SECRET="$(openssl rand -hex 32)"
+#
+# Configure server model providers and keys in Admin → Models after startup.
 #
 #   kubectl apply -f server/k8s/cumora-server.orbstack.yaml
 #

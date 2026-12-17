@@ -434,7 +434,7 @@ export function parseAgendaVerdict(raw: string): {
  *  on any error so a classifier outage doesn't burn brain calls on
  *  every heartbeat. */
 export async function classifyAgendaActionable(args: {
-  persona: { name: string; role: string; style: string; model: string | null }
+  persona: { name: string; role: string; style: string; model: string | null; fastModel?: string | null }
   companyId: string
   agenda: AgentAgenda
   /** Optional agent id — when provided, the ledger row is scoped to this
@@ -481,7 +481,7 @@ Reply as strict JSON.`
       },
     })
     const r = await client.responses.create({
-      model: supportModel(),
+      model: supportModel(persona.model, persona.fastModel),
       instructions,
       input,
       text: { format: { type: 'json_object' } },

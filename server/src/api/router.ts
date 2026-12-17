@@ -25,7 +25,7 @@ import { enqueueWorkspaceCleanup, nudgeWorkspaceCleanupWorker } from '../workspa
 import { collectDocumentStorageKeys, evictDocumentRoom } from '../documents/rooms.js'
 import { createPoll, castVote, closePoll, PollError } from '../polls.js'
 import { env } from '../env.js'
-import { serverModelDefaults } from '../model-config.js'
+import { isModelCombinationSpec, publicModelDirectory, serverModelDefaults } from '../model-config.js'
 import { publicBodyParserError } from '../body-parser-errors.js'
 import { startConvene } from '../agents/convene.js'
 import { ensureDirectConversation } from '../agents/private_chat.js'
@@ -61,7 +61,7 @@ import {
 } from '../agents/computer/registry.js'
 import { attachComputerControlStream, deliverComputerSecurityMode, deliverEngineDetect, deliverEngineUpdate } from '../agents/computer/control-bus.js'
 import { getEngineUpdate, reportEngineUpdate, startEngineUpdate } from '../agents/computer/engine-update.js'
-import { companyTier } from '../tier.js'
+import { getServerPolicy } from '../server-policy.js'
 import { createShippingRouter } from './shipping-router.js'
 import { grantAttachment, hasAttachmentGrant, isGrantableAttachmentKey } from '../attachments/grants.js'
 import {
@@ -176,85 +176,48 @@ async function requireDevice(req: Request & AuthedRequest): Promise<{ computerId
   return dev
 }
 
-const TIER_LIMITS = {
-  free: { companiesPerUser: 3,  agentsPerCompany: 10, humansPerCompany: 5  },
-  pro:  { companiesPerUser: 10, agentsPerCompany: 20, humansPerCompany: 10 },
-  max:  { companiesPerUser: 25, agentsPerCompany: 50, humansPerCompany: 25 },
-} as const
-
-type Tier = keyof typeof TIER_LIMITS
-
 type Queryable = {
   query<T extends object = Record<string, unknown>>(text: string, params?: readonly unknown[]): Promise<{ rows: T[] }>
 }
 
-function normalizeTier(tier: string | null | undefined): Tier {
-  return tier === 'pro' || tier === 'max' ? tier : 'free'
-}
-
 async function assertUserCompanyLimit(userId: string, db: Queryable = pool): Promise<void> {
-  const { rows } = await db.query<{ tier: string | null; companyCount: number }>(
-    `SELECT u.tier,
-            COUNT(cm.company_id)::int AS "companyCount"
+  const { rows } = await db.query<{ companyCount: number }>(
+    `SELECT COUNT(cm.company_id)::int AS "companyCount"
        FROM users u
        LEFT JOIN company_members cm ON cm.user_id = u.id
       WHERE u.id = $1
-      GROUP BY u.tier`,
+      GROUP BY u.id`,
     [userId],
   )
   const row = rows[0]
   if (!row) throw new HttpError(401, 'session points to missing user')
-  const tier = normalizeTier(row.tier)
-  const limit = TIER_LIMITS[tier].companiesPerUser
-  if (row.companyCount >= limit) {
-    throw new HttpError(403, `${tier} tier users can belong to at most ${limit} companies`)
+  const limit = (await getServerPolicy(db)).limits.companiesPerUser
+  if (limit !== null && row.companyCount >= limit) {
+    throw new HttpError(403, `server policy allows at most ${limit} workspaces per user`)
   }
 }
 
-async function companyPlanTier(companyId: string, db: Queryable = pool): Promise<Tier> {
-  const { rows } = await db.query<{ tier: string | null }>(
-    `SELECT COALESCE(owner_user.tier, owner_member.tier, 'free') AS tier
-       FROM companies c
-       LEFT JOIN users owner_user ON owner_user.id = c.owner_user_id
-       LEFT JOIN LATERAL (
-         SELECT u.tier
-           FROM company_members cm
-           JOIN users u ON u.id = cm.user_id
-          WHERE cm.company_id = c.id AND cm.role = 'owner'
-          ORDER BY cm.joined_at ASC
-          LIMIT 1
-       ) owner_member ON TRUE
-      WHERE c.id = $1`,
-    [companyId],
-  )
-  return normalizeTier(rows[0]?.tier)
-}
-
-async function companyHumanSeatInfo(companyId: string, db: Queryable = pool): Promise<{
-  tier: Tier
-  used: number
-  limit: number
-}> {
-  const tier = await companyPlanTier(companyId, db)
+async function companyHumanSeatInfo(companyId: string, db: Queryable = pool): Promise<{ used: number; limit: number | null }> {
+  const policy = await getServerPolicy(db)
   const { rows } = await db.query<{ used: number }>(
     `SELECT COUNT(*)::int AS used
        FROM company_members
       WHERE company_id = $1`,
     [companyId],
   )
-  return { tier, used: rows[0]?.used ?? 0, limit: TIER_LIMITS[tier].humansPerCompany }
+  return { used: rows[0]?.used ?? 0, limit: policy.limits.humansPerCompany }
 }
 
 async function assertCompanyHumanLimit(companyId: string, db: Queryable = pool): Promise<void> {
   const seats = await companyHumanSeatInfo(companyId, db)
-  if (seats.used >= seats.limit) {
-    throw new HttpError(403, `${seats.tier} tier workspaces can have at most ${seats.limit} human members`)
+  if (seats.limit !== null && seats.used >= seats.limit) {
+    throw new HttpError(403, `server policy allows at most ${seats.limit} human members per workspace`)
   }
 }
 
 async function assertCompanyAgentLimit(companyId: string, db: Queryable = pool): Promise<void> {
-  const tier = await companyPlanTier(companyId, db)
-  const limit = TIER_LIMITS[tier].agentsPerCompany
+  const limit = (await getServerPolicy(db)).limits.agentsPerCompany
+  if (limit === null) return
   const { rows } = await db.query<{ agentCount: number }>(
     `SELECT COUNT(*)::int AS "agentCount"
        FROM participants
@@ -264,7 +227,7 @@ async function assertCompanyAgentLimit(companyId: string, db: Queryable = pool):
     [companyId],
   )
   if ((rows[0]?.agentCount ?? 0) >= limit) {
-    throw new HttpError(403, `${tier} tier workspaces can have at most ${limit} active agents`)
+    throw new HttpError(403, `server policy allows at most ${limit} active Bots per workspace`)
   }
 }
 
@@ -938,11 +901,10 @@ api.get('/auth/me', safe(async (req, res) => {
     `SELECT id, email, display_name, email_verified_at, is_admin FROM users WHERE id = $1`, [userId],
   )
   if (!rows[0]) { res.status(401).json({ error: 'session points to missing user' }); return }
-  const { rows: companies } = await pool.query<{ id: string; name: string; slug: string; role: string; tier: string }>(
-    `SELECT c.id, c.name, c.slug, cm.role, COALESCE(owner.tier, 'free') AS tier
+  const { rows: companies } = await pool.query<{ id: string; name: string; slug: string; role: string }>(
+    `SELECT c.id, c.name, c.slug, cm.role
        FROM company_members cm
        JOIN companies c ON c.id = cm.company_id
-       LEFT JOIN users owner ON owner.id = c.owner_user_id
       WHERE cm.user_id = $1 ORDER BY cm.joined_at ASC`,
     [userId],
   )
@@ -965,15 +927,19 @@ api.get('/auth/me', safe(async (req, res) => {
     },
     companies,
     activeCompanyId: companies[0]?.id ?? null,
-    // Server-side feature flags the SPA needs at boot. Today there's only
-    // one: whether the server can actually send invite/welcome emails.
-    // EMAIL_DOMAIN unset → no outbound mail → the invite modal hides the
-    // "Email this invite" checkbox rather than letting the user tick a
-    // box that will always fail. Add other capabilities here as needed.
     serverCapabilities: {
       invitationEmail: !!env.EMAIL_DOMAIN,
+      managedExecution: (await getServerPolicy()).managedExecutionEnabled,
     },
   })
+}))
+
+// Bot-editor view of the active server model directory: provider name,
+// selectable model IDs and reusable model combinations. No credentials or
+// endpoint URLs leave the admin surface.
+api.get('/model-directory', safe(async (req, res) => {
+  requireAuth(req)
+  res.json(await publicModelDirectory())
 }))
 
 // Admin panel. The sub-router enforces requireAdmin on every route; we
@@ -1035,7 +1001,8 @@ api.post('/companies', async (req, res) => {
   const me = userId(req)
   const name = String(req.body?.name ?? '').trim().slice(0, 80)
   if (!name) { res.status(400).json({ error: 'name required' }); return }
-  await assertUserCompanyLimit(me)
+  const policy = await getServerPolicy()
+  if (policy.limits.companiesPerUser !== null) await assertUserCompanyLimit(me)
   // Generate a slug from the name. Falls back to a random suffix on collision.
   const baseSlug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'company'
   let slug = baseSlug
@@ -1067,16 +1034,13 @@ api.post('/companies', async (req, res) => {
          ON CONFLICT (id, company_id) DO NOTHING`,
         [me, displayName, displayName.charAt(0).toUpperCase(), gravatarUrl, id],
       )
-      // Paid companies get a built-in managed "Cumora Cloud" computer their
-      // starters run on. Free tier is BYOA-only: NO managed cloud computer
-      // (the UI shows a locked "Cumora Cloud (Pro)" upsell instead) and its
-      // starters are deferred until the first computer is paired
-      // (POST /api/computers/pair). Best-effort.
+      // Managed execution and starter placement are server policy. When
+      // enabled, new workspaces receive the hosted Computer and starter Bots.
       try {
-        if ((await companyTier(id)) !== 'free') {
-          await ensureCloudComputer(id)
-          await onboardStarterAgents(id, { computerId: cloudComputerId(id), engine: 'managed' })
-        }
+        if (policy.managedExecutionEnabled) await ensureCloudComputer(id)
+        await onboardStarterAgents(id, policy.managedExecutionEnabled
+          ? { computerId: cloudComputerId(id), engine: 'managed' }
+          : undefined)
       } catch (e) { console.warn('[companies] cloud/starter setup failed', e) }
 
       try { await joinAllHands({ companyId: id, participantId: me }) }
@@ -1156,19 +1120,42 @@ function readProviderProfile(value: unknown): string | null {
   if (!isProviderProfileId(value)) throw new HttpError(400, 'invalid provider profile id')
   return value
 }
+
+/** Model combinations are server-side model routes; only cloud agents can
+ *  resolve them. Paired BYOA agents keep their local engine model namespace. */
+async function assertCloudModelCombination(model: unknown, kind: string | null | undefined): Promise<void> {
+  if (typeof model !== 'string' || !isModelCombinationSpec(model)) return
+  if (kind !== 'cloud') {
+    throw new HttpError(400, 'model combinations are only available for server-hosted agents')
+  }
+  const directory = await publicModelDirectory()
+  if (!directory.combinations.some((combination) => `combo:${combination.id}` === model)) {
+    throw new HttpError(400, 'model combination is not in the active server provider directory')
+  }
+}
 // Assign an agent to a computer (move between Cumora Cloud and a paired
 // machine), choosing its engine (owner/admin).
 api.post('/agents/:id/computer', safe(async (req, res) => {
   const { companyId } = await requireCompanyRole(req)
   const computerId = String(req.body?.computerId ?? '').trim()
   if (!computerId) throw new HttpError(400, 'computerId required')
-  // Free tier is BYOA-only — it can't put agents on the managed Cumora Cloud.
-  if (computerId === cloudComputerId(companyId) && (await companyTier(companyId)) === 'free') {
-    throw new HttpError(403, 'Free tier agents run on your own computer. Upgrade to Pro to use Cumora Cloud.')
+  const targetComputer = await pool.query<{ kind: string }>(
+    `SELECT kind FROM computers WHERE id = $1 AND company_id = $2 AND revoked_at IS NULL LIMIT 1`,
+    [computerId, companyId],
+  )
+  if (targetComputer.rows[0]?.kind === 'cloud' && !(await getServerPolicy()).managedExecutionEnabled) {
+    throw new HttpError(403, 'server managed execution is disabled by the server administrator')
   }
   const engine = typeof req.body?.engine === 'string' ? req.body.engine : undefined
   const inherit = req.body?.inherit === true
   const modelPins = readAgentBody(req.body ?? {})
+  if (isModelCombinationSpec(modelPins.model)) {
+    const target = await pool.query<{ kind: string }>(
+      `SELECT kind FROM computers WHERE id = $1 AND company_id = $2 AND revoked_at IS NULL LIMIT 1`,
+      [computerId, companyId],
+    )
+    await assertCloudModelCombination(modelPins.model, target.rows[0]?.kind)
+  }
   const out = await assignAgentToComputer({
     agentId: String(req.params.id), companyId, computerId, engine, inherit: inherit || !engine,
     model: modelPins.model, fastModel: modelPins.fastModel, nativeFastMode: modelPins.nativeFastMode,
@@ -1203,20 +1190,11 @@ api.post('/computers/pair', safe(async (req, res) => {
   // the user lands on an empty Conversations list that fills in a beat later.
   const paired = await pairComputer({ code, hostName, engines, detected, blocked: blockedAtPair, version, supervised, unsandboxed, deferBroadcast: true })
   if (!paired) throw new HttpError(400, 'invalid pairing token')
-  // Free-tier BYOA onboarding on pair. The daemon sends the engines list with
-  // the user's CHOSEN engine first (`cumora agent computer --pair … --engine X`),
-  // so engines[0] is this computer's default engine — it's what the starter team
-  // and any adopted agent are created with. Fall back to Claude if unreported.
+  // With managed execution disabled, defer starter Bot setup until an
+  // optional local Computer is paired, then place stranded Bots there.
   try {
-    if ((await companyTier(paired.companyId)) === 'free') {
+    if (!(await getServerPolicy()).managedExecutionEnabled) {
       const engine: EngineId = PAIRABLE_ENGINES.has(engines[0]) ? (engines[0] as EngineId) : 'claude'
-      // Adopt only agents that are stranded on the managed Cumora Cloud (or
-      // unassigned) onto the just-paired machine — earlier builds' boot backfill
-      // wrongly seeded free starters on cloud, where free can't run them. Agents
-      // already living on a real (non-cloud) computer are left ALONE: re-running
-      // the pair command must NOT clobber a per-agent engine the user picked
-      // (e.g. a Claude→Codex switch). Preserve whatever engine the agent already
-      // has; the auto-pick only fills in the stranded ones (engine 'managed'/null).
       await pool.query(
         `UPDATE participants p
             SET computer_id = $1, engine = COALESCE(NULLIF(p.engine, 'managed'), $2)
@@ -1227,15 +1205,9 @@ api.post('/computers/pair', safe(async (req, res) => {
             )`,
         [paired.computerId, engine, paired.companyId],
       )
-      // Seed starters for free companies that have none yet (idempotent — a
-      // company that already has the team is marked seeded and this no-ops).
       await onboardStarterAgents(paired.companyId, { computerId: paired.computerId, engine })
-      // NOTE: we deliberately do NOT delete the company's managed cloud computer
-      // row here. It's now unused (its agents moved to the paired machine) and
-      // already hidden from free users by the editor's tier filter; leaving it
-      // avoids any churn/edge cases from removing a referenced row mid-flow.
     }
-  } catch (e) { console.warn('[computers] free-tier pair onboarding failed', e) }
+  } catch (e) { console.warn('[computers] local execution onboarding failed', e) }
   // Now the roster is ready — announce the computer online so the desktop's
   // post-onboarding reload sees a fully-seeded workspace.
   await announceComputerOnline(paired.computerId, paired.companyId)
@@ -2081,9 +2053,9 @@ api.post('/companies/:id/invitations', safe(async (req, res) => {
   }
 
   const humanSeats = await companyHumanSeatInfo(companyId)
-  const remaining = humanSeats.limit - humanSeats.used
+  const remaining = humanSeats.limit === null ? INVITE_MAX_LINK_USES : humanSeats.limit - humanSeats.used
   if (remaining <= 0) {
-    throw new HttpError(403, `${humanSeats.tier} tier workspaces can have at most ${humanSeats.limit} human members`)
+    throw new HttpError(403, `server policy allows at most ${humanSeats.limit} human members per workspace`)
   }
   maxUses = Math.min(maxUses, remaining)
 
@@ -3002,17 +2974,25 @@ api.post('/agents', async (req, res) => {
   if (req.body?.computerId !== undefined && typeof req.body.computerId !== 'string') {
     res.status(400).json({ error: 'computerId must be a string' }); return
   }
-  const tier = await companyPlanTier(tenant)
   const computerId = typeof req.body?.computerId === 'string' ? req.body.computerId.trim() || null : null
   const engine = typeof req.body?.engine === 'string' ? req.body.engine : undefined
   const inherit = req.body?.inherit === true
   const providerProfile = readProviderProfile(req.body?.providerProfile)
+  if (isModelCombinationSpec(data.model) && computerId) {
+    const target = await pool.query<{ kind: string }>(
+      `SELECT kind FROM computers WHERE id = $1 AND company_id = $2 AND revoked_at IS NULL LIMIT 1`,
+      [computerId, tenant],
+    )
+    await assertCloudModelCombination(data.model, target.rows[0]?.kind)
+  } else if (isModelCombinationSpec(data.model)) {
+    // No explicit computer means the managed server runtime.
+    await assertCloudModelCombination(data.model, 'cloud')
+  }
   let creation: Awaited<ReturnType<typeof createAgentRecord>>
   try {
     creation = await createAgentRecord({
       companyId: tenant,
-      tier,
-      maxActiveAgents: TIER_LIMITS[tier].agentsPerCompany,
+      maxActiveAgents: (await getServerPolicy()).limits.agentsPerCompany,
       requestId: typeof req.body?.requestId === 'string' ? req.body.requestId : null,
       name: data.name,
       role: data.role,
@@ -3117,13 +3097,20 @@ api.put('/agents/:id', async (req, res) => {
   // every member talks to. Gate to owner/admin — same bar as creation.
   const { companyId: tenant } = await requireCompanyRole(req)
   const id = req.params.id
-  const { rows: existing } = await pool.query<{ kind: string }>(
-    `SELECT kind FROM participants WHERE id = $1 AND company_id = $2`, [id, tenant],
+  const { rows: existing } = await pool.query<{ kind: string; computerId: string | null; computerKind: string | null }>(
+    `SELECT p.kind, p.computer_id AS "computerId", c.kind AS "computerKind"
+       FROM participants p
+       LEFT JOIN computers c ON c.id = p.computer_id AND c.company_id = p.company_id
+      WHERE p.id = $1 AND p.company_id = $2`,
+    [id, tenant],
   )
   if (!existing[0]) { res.status(404).json({ error: 'not found' }); return }
   if (existing[0].kind !== 'agent') { res.status(400).json({ error: 'cannot edit non-agent participant' }); return }
 
   const data = readAgentBody(req.body ?? {})
+  if (isModelCombinationSpec(data.model)) {
+    await assertCloudModelCombination(data.model, existing[0].computerId ? existing[0].computerKind : 'cloud')
+  }
   const sets: string[] = []
   const params: unknown[] = []
   const push = (col: string, val: unknown) => {
@@ -3245,7 +3232,7 @@ api.delete('/agents/:id', async (req, res) => {
 
 /**
  * Generate an AI portrait for an agent and save it as their avatar.
- * Uses the configured OPENAI_IMAGE_MODEL (default: gpt-image-2). The prompt
+ * Uses the image model selected in Admin → Models. The prompt
  * combines the agent's name + role + style with a deterministic visual
  * signature derived from their id, so every agent gets a *distinct* look
  * (different age, skin tone, hair, wardrobe, etc.) but the same person

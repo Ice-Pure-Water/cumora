@@ -16,14 +16,6 @@ function required(name: string, fallback?: string): string {
   return v
 }
 
-const DEFAULT_MODEL = process.env.OPENAI_MODEL ?? 'gpt-5.5'
-// Cerebellum default — small/fast model used by JSON classifiers and one-shot
-// utilities that don't drive the agent's perceived intelligence (gender infer,
-// palette, completion verifier, agenda pre-check, decision summarizer, etc.).
-// Kept as a *named* default so all cerebellum knobs land on the same model
-// when an operator doesn't override individually.
-const DEFAULT_SUPPORT_MODEL = process.env.OPENAI_MODEL_SUPPORT ?? 'gpt-5.4-mini'
-
 // Public-source dev default for the runtime-JWT secret. Safe for a single
 // dev machine; a production deploy left on it lets anyone who read the
 // (open-source) code forge runtime tokens, so boot refuses it below.
@@ -31,36 +23,13 @@ const DEV_AGENT_RUNTIME_SECRET = 'dev-agent-runtime-secret-do-not-use-in-prod'
 
 export const env = {
   PORT: Number(process.env.PORT ?? 5181),
+  HOST: process.env.HOST ?? '',
   NODE_ENV: process.env.NODE_ENV ?? 'development',
   DATABASE_URL: required('DATABASE_URL', `postgres://${process.env.USER ?? 'postgres'}@localhost:5432/cumora`),
   REDIS_URL: required('REDIS_URL', 'redis://localhost:6379'),
-  OPENAI_API_KEY: process.env.OPENAI_API_KEY ?? '',
-  /** Optional OpenAI-compatible API base URL for the server model provider. */
-  OPENAI_BASE_URL: (process.env.OPENAI_BASE_URL ?? '').replace(/\/+$/, ''),
-  OPENAI_PROVIDER_NAME: process.env.OPENAI_PROVIDER_NAME ?? 'OpenAI-compatible provider',
-  /**
-   * "Brain" model — the agent's main reasoning loop and convene speech.
-   * Default model used when an agent's `participants.model` is NULL.
-   * Per-agent overrides live on the agent row in DB and are edited from
-   * the UI — no env vars are keyed by agent id.
-   */
-  OPENAI_MODEL: DEFAULT_MODEL,
-  /**
-   * "Cerebellum" model — JSON classifiers, palette, gender inference,
-   * heartbeat agenda pre-check. Cheap/fast; quality matters less than
-   * latency + cost. Default is a small model (not DEFAULT_MODEL) so
-   * unconfigured deployments still split brain/cerebellum.
-   */
-  OPENAI_MODEL_SUPPORT: DEFAULT_SUPPORT_MODEL,
-  /**
-   * "Cerebellum" summarizer — used by auto-compaction summarizer,
-   * verifyTerminalCompletion, and the mid-turn steer-batch summarizer.
-   * One-shot text reductions, never the main reasoning. Defaults to the
-   * support model so it ships on the small tier by default; can be
-   * pointed at a separate model if operators want a different size
-   * (e.g. nano) for these calls specifically.
-   */
-  OPENAI_COMPACTION_MODEL: process.env.OPENAI_COMPACTION_MODEL ?? DEFAULT_SUPPORT_MODEL,
+  // Model providers, credentials and model defaults are configured in the
+  // Admin → Models directory (app_settings), not deployment environment
+  // variables. Server model calls fail clearly until a provider is configured.
   /**
    * Novita LLM API key. Optional — when unset, agents configured with a
    * `novita/<model>` model id (see server/src/novita.ts) fall back to the
@@ -113,10 +82,6 @@ export const env = {
    * from a tight loop of identical crashes hammering it.
    */
   ALERT_DEDUPE_MS: Number(process.env.ALERT_DEDUPE_MS ?? 60_000),
-  /** Image model for avatar generation. Override with OPENAI_IMAGE_MODEL. */
-  OPENAI_IMAGE_MODEL: process.env.OPENAI_IMAGE_MODEL ?? 'gpt-image-2',
-  /** Embeddings model used for semantic memory retrieval. */
-  OPENAI_EMBEDDING_MODEL: process.env.OPENAI_EMBEDDING_MODEL ?? 'text-embedding-3-small',
   /** Background scanner cadence */
   SCANNER_INTERVAL_MS: Number(process.env.SCANNER_INTERVAL_MS ?? 90_000),
   /**
@@ -298,7 +263,7 @@ export const env = {
    * provisions a per-user sub2api account + API key, and every
    * LLM client uses that user's key + the sub2api OpenAI-compatible
    * endpoint. Without the admin key we fall back to the legacy single
-   * OPENAI_API_KEY path (no per-user quotas).
+   * server model directory path (no per-user quotas).
    *
    * Three knobs:
    *   SUB2API_INTERNAL_URL — where THIS server reaches sub2api for
@@ -310,20 +275,12 @@ export const env = {
    *                          traffic should prefer SUB2API_INTERNAL_URL
    *                          to avoid ingress request timeouts.
    *   SUB2API_ADMIN_KEY    — `x-api-key` header value for admin
-   *                          endpoints. Generated once in the sub2api
-   *                          dashboard at https://sub2api.cumora.ai/.
-   *
-   * Tier → sub2api group_id mapping. Numeric ids come from the
-   * dashboard after you create the three quota groups. 0 means "tier
-   * unmapped, leave user without group" — useful for staged rollout
-   * (the user has a sub2api account but can't call upstream yet).
+   *                          endpoints. The quota group is selected in
+   *                          Admin → Settings and stored in app_settings.
    */
   SUB2API_INTERNAL_URL: (process.env.SUB2API_INTERNAL_URL ?? '').replace(/\/+$/, ''),
   SUB2API_PUBLIC_URL:   (process.env.SUB2API_PUBLIC_URL ?? '').replace(/\/+$/, ''),
   SUB2API_ADMIN_KEY:    process.env.SUB2API_ADMIN_KEY ?? '',
-  SUB2API_TIER_FREE_GROUP_ID: Number(process.env.SUB2API_TIER_FREE_GROUP_ID ?? 0),
-  SUB2API_TIER_PRO_GROUP_ID:  Number(process.env.SUB2API_TIER_PRO_GROUP_ID  ?? 0),
-  SUB2API_TIER_MAX_GROUP_ID:  Number(process.env.SUB2API_TIER_MAX_GROUP_ID  ?? 0),
   /**
    * Comma-separated allow-list of emails that are forced to `is_admin =
    * true` on every server boot. The bootstrap path so that adding a new

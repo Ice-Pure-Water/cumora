@@ -3,10 +3,25 @@ import assert from 'node:assert/strict'
 import { classifyInboxTriage } from '../agents/inbox-triage.js'
 import type { ContextRow, InboxRow, PersonaRow } from '../agents/runtime/client.js'
 import { __setLlmClientOverrideForTesting } from '../llm.js'
+import { __setModelDirectoryForTesting } from '../model-config.js'
 import { redis, sub } from '../redis.js'
 
 afterEach(() => {
   __setLlmClientOverrideForTesting(null)
+})
+
+__setModelDirectoryForTesting({
+  activeProviderId: 'test-provider',
+  providers: [{
+    id: 'test-provider',
+    providerType: 'openai-compatible',
+    providerName: 'Test provider',
+    baseUrl: 'https://provider.test/v1',
+    models: { agent: 'gpt-big', support: 'gpt-small', compaction: 'gpt-small', image: 'gpt-image', embedding: 'gpt-embed' },
+    apiKeyCiphertext: null,
+    catalogModels: [],
+    combinations: [],
+  }],
 })
 
 // classifyInboxTriage now gathers active work claims (gatherClaimsByConvo →

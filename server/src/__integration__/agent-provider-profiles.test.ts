@@ -48,8 +48,6 @@ test('[integration] provider assignment requires explicit Claude and a profile o
 })
 
 test('[integration] old daemons cannot discover or mint tokens for a bound profile; pins stay local', async () => {
-  const oldDefault = process.env.CUMORA_DEFAULT_CLAUDE_MODEL
-  process.env.CUMORA_DEFAULT_CLAUDE_MODEL = 'deployment/anthropic-model'
   try {
     const old = await mintAgentRuntimeToken({ computerId, agentId })
     assert.ok(old)
@@ -70,17 +68,16 @@ test('[integration] old daemons cannot discover or mint tokens for a bound profi
     assert.equal(await isRuntimeAgentAuthorized(verifyAgentToken(work.token)), false)
     // Clearing a profile restores the legacy discovery/token behavior.
     await assignAgentToComputer({ ...placement, agentId, providerProfile: null })
-    assert.equal((await listAgentsForComputer(computerId))[0].model, 'deployment/anthropic-model')
+    assert.equal((await listAgentsForComputer(computerId))[0].model, null)
     assert.ok(await mintAgentRuntimeToken({ computerId, agentId }))
   } finally {
-    if (oldDefault === undefined) delete process.env.CUMORA_DEFAULT_CLAUDE_MODEL
-    else process.env.CUMORA_DEFAULT_CLAUDE_MODEL = oldDefault
+    // no deployment-level model env is involved
   }
 })
 
 test('[integration] Agent creation persists the profile atomically and includes it in retry identity', async () => {
   const input = {
-    ...placement, name: 'Provider Agent', tier: 'pro' as const, maxActiveAgents: 20,
+    ...placement, name: 'Provider Agent', maxActiveAgents: null,
     systemPrompt: 'Test fixture', providerProfile: 'work', requestId: 'profile-create-fixture',
   }
   const created = await createAgentRecord(input)

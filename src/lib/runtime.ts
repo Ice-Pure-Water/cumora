@@ -32,6 +32,26 @@ interface CumoraBridge {
   isElectron: boolean
   platform: string
   versions: { chrome: string; electron: string; node: string }
+  computer?: {
+    doctor: () => Promise<{ ok: boolean; code?: string; engine?: string | null; details?: string }>
+    status: () => Promise<ComputerManagerStatus>
+    connect: (input: { pairingCode: string; serverUrl: string; engine?: string }) => Promise<{ ok: boolean; computerId?: string; serverUrl?: string; code?: string; details?: string }>
+    startSaved: (force?: boolean) => Promise<{ ok: boolean; computerId?: string; serverUrl?: string; code?: string }>
+    stop: () => Promise<{ ok: boolean; code?: string }>
+    setActiveServer: (origin: string) => Promise<{ ok: boolean; code?: string }>
+    setAutoStart: (enabled: boolean) => Promise<{ ok: boolean; autoStart?: boolean; code?: string }>
+  }
+  server?: {
+    defaults: () => Promise<LocalServerDefaults>
+    probe: (config: { databaseUrl?: string; redisUrl?: string }) => Promise<LocalDependencyProbe>
+    ensureDependency: (config: { kind: 'postgres' | 'redis'; databaseUrl?: string; redisUrl?: string; installPostgres?: boolean; installRedis?: boolean }) => Promise<LocalDependencyEnsureResult>
+    status: (origin?: string) => Promise<LocalServerStatus>
+    start: (config: LocalServerConfigInput) => Promise<{ ok: boolean; origin?: string; code?: string; managed?: boolean; autoStart?: boolean }>
+    startSaved: (force?: boolean) => Promise<{ ok: boolean; origin?: string; code?: string; managed?: boolean; autoStart?: boolean }>
+    stop: () => Promise<{ ok: boolean; code?: string }>
+    restart: () => Promise<{ ok: boolean; origin?: string; code?: string; managed?: boolean; autoStart?: boolean }>
+    setAutoStart: (enabled: boolean) => Promise<{ ok: boolean; code?: string; autoStart?: boolean }>
+  }
   /** Main-window focus state, sourced from native OS events. */
   app?: {
     isFocused: () => Promise<boolean>
@@ -146,6 +166,58 @@ export interface UpdateReleasePayload {
   version: string
   releaseNotes: string | null
   releaseDate: string
+}
+
+export interface LocalDependencyState {
+  ok: boolean
+  status: 'ready' | 'created' | 'installed' | 'database-missing' | 'unreachable' | 'auth-failed' | 'invalid' | 'not-local' | 'error'
+  code?: string
+}
+
+export interface LocalDependencyEnsureResult extends LocalDependencyState {
+  status: 'ready' | 'created' | 'installed' | 'database-missing' | 'unreachable' | 'auth-failed' | 'invalid' | 'not-local' | 'error'
+}
+
+export interface LocalDependencyProbe {
+  ok: boolean
+  code?: string
+  postgres: LocalDependencyState
+  redis: LocalDependencyState
+}
+
+export interface LocalServerDefaults {
+  databaseUrl: string
+  redisUrl: string
+  adminEmail: string
+  port: number
+  autoStart: boolean
+  installPostgres: boolean
+  installRedis: boolean
+}
+
+export interface LocalServerConfigInput extends Omit<LocalServerDefaults, 'autoStart'> {
+  autoStart?: boolean
+  installDependencies?: boolean
+  adminEmail: string
+}
+
+export interface ComputerManagerStatus {
+  mode: 'unpaired' | 'stopped' | 'starting' | 'running' | 'failed'
+  computerId?: string
+  serverUrl?: string
+  autoStart?: boolean
+  managed?: boolean
+  code?: string
+}
+
+export interface LocalServerStatus {
+  mode: 'unsupported' | 'stopped' | 'starting' | 'running' | 'failed'
+  origin?: string
+  detail?: string
+  code?: string
+  managed?: boolean
+  configured?: boolean
+  autoStart?: boolean
 }
 
 declare global {

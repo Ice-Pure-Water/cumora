@@ -20,6 +20,7 @@ import { CalendarView } from './CalendarView'
 import { DocumentsView } from './DocumentsView'
 import { ObservabilityView } from './ObservabilityView'
 import { MeView } from './MeView'
+import { PersonalWorkspaceView } from './PersonalWorkspaceView'
 import { EmailComposer } from '@/components/EmailComposer'
 import { useT } from '@/lib/i18n'
 
@@ -107,6 +108,7 @@ export function DesktopApp() {
         {view === 'boards' && <BoardsView />}
         {view === 'calendar' && <CalendarView />}
         {view === 'documents' && <DocumentsView />}
+        {view === 'personal' && <PersonalWorkspaceView />}
         {view === 'shipping' && <Suspense fallback={<div className="h-full grid place-items-center text-sm text-ink-400">{t('desktop.openingShip')}</div>}><ShippingView /></Suspense>}
         {view === 'observability' && devtoolsEnabled && <ObservabilityView />}
         {view === 'me' && <MeView />}

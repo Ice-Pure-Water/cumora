@@ -11,11 +11,15 @@
  *      the app loads, otherwise we fall through to AuthScreen.
  */
 import { useEffect, useState, type ReactNode } from 'react'
-import { api } from '@/api/client'
+import { api, setServerOrigin } from '@/api/client'
+import { clearServerSetup, getServerSetup } from '@/lib/server-setup'
 import { useAuth } from '@/stores/auth'
 import { isElectron } from '@/lib/runtime'
 import { AuthScreen } from './AuthScreen'
 import { WindowDragStrip } from './WindowDragStrip'
+import { CloudLogo } from './Avatar'
+import { useT } from '@/lib/i18n'
+import { PersonalWorkspaceView } from '@/desktop/PersonalWorkspaceView'
 
 interface AuthGateProps {
   children: ReactNode
@@ -43,6 +47,55 @@ function consumeOAuthFragment(): CarriedSession | null {
 }
 
 
+function LocalServerRecoveryScreen({ error, onUseAnotherServer }: { error: string; onUseAnotherServer: () => void }) {
+  const t = useT()
+  const [busy, setBusy] = useState(false)
+  const [currentError, setCurrentError] = useState(error)
+
+  async function retry() {
+    const server = window.cumora?.server
+    if (!server || busy) return
+    setBusy(true)
+    try {
+      const result = await server.startSaved(true)
+      if (result.ok) { location.reload(); return }
+      setCurrentError(result.code || 'server-unreachable')
+    } catch {
+      setCurrentError('server-unreachable')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const known = new Set([
+    'database-settings-required', 'admin-email-required', 'dependency-must-be-local', 'dependency-unreachable',
+    'server-runtime-not-packaged', 'local-server-process-unavailable', 'port-in-use', 'migration-failed',
+    'migration-timeout', 'server-start-timeout', 'server-process-failed', 'invalid-port',
+    'server-not-configured', 'server-unreachable',
+  ])
+  const messageKey = known.has(currentError) ? `auth.setupError.${currentError}` : 'auth.setupError.server-unreachable'
+
+  return (
+    <main className="fixed inset-0 grid place-items-center px-5" style={{ background: 'var(--paper)' }}>
+      <WindowDragStrip />
+      <div className="w-full max-w-[380px] flex flex-col items-center text-center">
+        <CloudLogo size={54} />
+        <h1 className="font-display text-[21px] text-ink-900 mt-5">{t('auth.localServerRecoveryTitle')}</h1>
+        <p className="font-display text-[12px] leading-5 text-ink-500 mt-2">{t(messageKey as Parameters<typeof t>[0])}</p>
+        <button type="button" onClick={() => void retry()} disabled={busy} className="mt-6 h-10 px-4 rounded-[8px] bg-skype text-white text-[12px] font-semibold disabled:opacity-50">
+          {busy ? t('auth.setupChecking') : t('auth.localServerRetry')}
+        </button>
+        <button type="button" onClick={() => { location.search = '?localSpace=1' }} className="mt-3 text-[11px] text-ink-500 hover:text-skype-deep underline underline-offset-2">
+          {t('auth.openLocalSpace')}
+        </button>
+        <button type="button" onClick={onUseAnotherServer} className="mt-3 text-[11px] text-ink-500 hover:text-skype-deep underline underline-offset-2">
+          {t('auth.localServerUseAnother')}
+        </button>
+      </div>
+    </main>
+  )
+}
+
 export function AuthGate({ children, unauthFallback }: AuthGateProps) {
   const token = useAuth((s) => s.token)
   const ready = useAuth((s) => s.ready)
@@ -51,6 +104,7 @@ export function AuthGate({ children, unauthFallback }: AuthGateProps) {
   const setServerCapabilities = useAuth((s) => s.setServerCapabilities)
   const clear = useAuth((s) => s.clear)
   const markReady = useAuth((s) => s.markReady)
+  const [localServerError, setLocalServerError] = useState<string | null>(null)
 
   // Run-once: consume the OAuth fragment before the probe effect sees
   // `token` and decides what to do. useState init runs synchronously
@@ -68,8 +122,32 @@ export function AuthGate({ children, unauthFallback }: AuthGateProps) {
 
   useEffect(() => {
     let cancelled = false
-    if (!token) { markReady(); return }
+    if (!token) { setLocalServerError(null); markReady(); return }
     void (async () => {
+      setLocalServerError(null)
+      const setup = getServerSetup()
+      const localServer = isElectron && setup?.mode === 'local' ? window.cumora?.server : undefined
+      if (localServer && setup) {
+        try {
+          const status = await localServer.status(setup.origin)
+          if (status.mode !== 'running') {
+            const started = await localServer.startSaved()
+            if (!started.ok) {
+              if (!cancelled) {
+                setLocalServerError(started.code || 'server-unreachable')
+                markReady()
+              }
+              return
+            }
+          }
+        } catch (error) {
+          if (!cancelled) {
+            setLocalServerError(error instanceof Error ? error.message : 'server-unreachable')
+            markReady()
+          }
+          return
+        }
+      }
       try {
         const r = await api.authMe()
         if (cancelled) return
@@ -77,8 +155,12 @@ export function AuthGate({ children, unauthFallback }: AuthGateProps) {
         setServerCapabilities(r.serverCapabilities)
         markReady()
       } catch {
-        // Token's bad / expired — clear and route to login.
-        if (!cancelled) clear()
+        // A stopped local Server does not prove the saved session is invalid.
+        // Keep the token until the user can restart it or choose another Server.
+        if (!cancelled && localServer) {
+          setLocalServerError('server-unreachable')
+          markReady()
+        } else if (!cancelled) clear()
       }
     })()
     return () => { cancelled = true }
@@ -113,6 +195,18 @@ export function AuthGate({ children, unauthFallback }: AuthGateProps) {
     window.addEventListener('cumora:oauth-token', handler)
     return () => window.removeEventListener('cumora:oauth-token', handler)
   }, [setSession])
+
+  if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('localSpace') === '1') {
+    return <PersonalWorkspaceView standalone />
+  }
+
+  if (localServerError && isElectron) {
+    return <LocalServerRecoveryScreen error={localServerError} onUseAnotherServer={async () => {
+      clearServerSetup()
+      await setServerOrigin(null)
+      location.reload()
+    }} />
+  }
 
   if (!ready) {
     // Brief loading flash while we probe — keeps the app from flashing

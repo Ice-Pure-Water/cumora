@@ -74,9 +74,10 @@ fresh selection.
 - Each runner receives its own environment snapshot. Main turns, persistent
   sessions and small-brain triage all use the selected profile. The process-wide
   environment is never modified.
-- Explicit Agent model pins override the profile's model defaults. Computer and
-  deployment model defaults apply only when no profile is selected. Model pins
-  are cleared in the editor when switching providers, engines or computers.
+- Explicit Agent model pins override the profile's model defaults. A Computer's
+  per-engine default applies only when no profile is selected; deployment
+  environment variables are not a model-default source. Model pins are cleared
+  in the editor when switching providers, engines or computers.
 - Profile environments clear inherited Claude provider credentials, OAuth
   tokens, provider-selection flags and model aliases. Secure mode still denies
   credentials to model-spawned tools. Unsandboxed compatibility mode cannot run

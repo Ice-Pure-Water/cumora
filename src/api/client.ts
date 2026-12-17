@@ -1,6 +1,7 @@
 import { getActiveCompanyId, getAuthToken, useAuth } from '@/stores/auth'
 import type { EngineUpdate } from '../../shared/engine-update'
 import type { AttachmentDescriptor } from '../../shared/attachments'
+import { normalizeServerOrigin, switchServerToken } from '@/lib/server-setup'
 import type {
   BoardCardComment, BoardCardLookup, BoardSnapshot, BoardSummary,
   CalendarDispatch, CalendarEvent, CalendarEventKind, CalendarEventStatus,
@@ -51,6 +52,17 @@ export function getServerOrigin(): string {
   return SERVER_ORIGIN
 }
 
+/** Build-time/default origin without the user's stored Server override. */
+export function getDefaultServerOrigin(): string {
+  const baked = import.meta.env.VITE_CUMORA_API_BASE as string | undefined
+  return baked?.replace(/\/+$/, '') || DEV_API_TARGET || ''
+}
+
+/** True when the Vite dev server already proxies this API origin. */
+export function isDevApiProxyTarget(origin: string): boolean {
+  return import.meta.env.DEV && origin === (DEV_API_TARGET || 'http://localhost:5181')
+}
+
 /** Origin to embed in a local computer pairing command.
  * In Vite dev the browser uses a relative proxy, so SERVER_ORIGIN is empty;
  * the daemon still needs the API target rather than the renderer origin. */
@@ -64,15 +76,21 @@ export function getPairingServerOrigin(): string {
  *  follow up with `location.reload()` so the whole app boots fresh against
  *  the new origin. Pass `null` to drop the override entirely (revert to
  *  build-time default). */
-export function setServerOrigin(origin: string | null): void {
+export async function setServerOrigin(origin: string | null): Promise<void> {
+  const currentToken = getAuthToken()
+  const currentOrigin = SERVER_ORIGIN || getDefaultServerOrigin() || location.origin
+  const targetOrigin = normalizeServerOrigin(origin?.trim() || getDefaultServerOrigin() || location.origin)
+  const targetToken = switchServerToken(currentOrigin, targetOrigin, currentToken)
+
   if (origin == null || origin.trim() === '') {
     localStorage.removeItem(SERVER_URL_KEY)
   } else {
-    localStorage.setItem(SERVER_URL_KEY, origin.trim().replace(/\/+$/, ''))
+    localStorage.setItem(SERVER_URL_KEY, targetOrigin)
   }
-  // Auth token is server-scoped — DELETE here so a reload lands on AuthScreen
-  // instead of probing /auth/me against the new origin with a stale token.
-  useAuth.getState().clear()
+  // Tokens and workspace state are isolated by Server origin. Restore only
+  // the target Server's token; never carry the previous Server's session over.
+  useAuth.getState().switchServer(targetToken)
+  if (typeof window !== 'undefined') await window.cumora?.computer?.setActiveServer(targetOrigin).catch(() => {})
 }
 
 /** WS origin (ws:// or wss://) derived from the resolved server origin.
@@ -302,6 +320,20 @@ export interface ApiSearchResults {
     snippet: string
     createdAt: string
   }>
+}
+
+export interface ApiModelCombination {
+  id: string
+  name: string
+  models: { agent: string; support: string; compaction: string }
+}
+
+export interface ApiModelDirectory {
+  configured: boolean
+  providerName: string | null
+  models: { agent: string; support: string; compaction: string; image: string; embedding: string }
+  catalogModels: string[]
+  combinations: ApiModelCombination[]
 }
 
 export interface AgentInput {
@@ -587,7 +619,7 @@ export interface ApiAgentWorkspaceFileContent extends ApiAgentWorkspaceFile {
 
 interface MeResponse {
   user: { id: string; email: string; name: string; emailVerified: boolean; isAdmin?: boolean; providers: string[] }
-  companies: Array<{ id: string; name: string; slug: string; role: string; tier?: string }>
+  companies: Array<{ id: string; name: string; slug: string; role: string }>
   activeCompanyId: string | null
   serverCapabilities: ServerCapabilities
 }
@@ -597,6 +629,7 @@ export interface ServerCapabilities {
    *  Driven by EMAIL_DOMAIN being set on the server. The invite modal
    *  hides the "Email this invite" checkbox when false. */
   invitationEmail: boolean
+  managedExecution: boolean
 }
 
 export type ApiInvitationStatus = 'active' | 'revoked' | 'expired' | 'consumed'
@@ -981,6 +1014,7 @@ export const api = {
       method: 'POST', body: JSON.stringify({}),
     }),
   getParticipants: () => http<ApiParticipant[]>('/participants'),
+  getModelDirectory: () => http<ApiModelDirectory>('/model-directory'),
 
   // ─── Computers (agent hosts: Cumora Cloud + BYOA) ───
   getComputers: () => http<ApiComputer[]>('/computers'),

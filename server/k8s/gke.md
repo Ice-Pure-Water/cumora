@@ -160,8 +160,9 @@ Paste `cumora-server@$PROJECT.iam.gserviceaccount.com` into the
 kubectl create secret generic cumora \
   --from-literal=DATABASE_URL="postgres://$SQL_USER:PASSWORD@127.0.0.1:5432/$SQL_DB" \
   --from-literal=REDIS_URL="redis://REDIS_PRIVATE_IP:6379" \
-  --from-literal=OPENAI_API_KEY="sk-..." \
   --from-literal=AGENT_RUNTIME_SECRET="$(openssl rand -hex 32)"
+
+# Configure server model providers and keys in Admin → Models after startup.
 
 # Not needed on the Artifact Registry path above. Only for the legacy
 # quay.io registry, and only if you also set QUAY_USER / QUAY_PASSWORD:

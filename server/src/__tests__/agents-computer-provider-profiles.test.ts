@@ -69,7 +69,6 @@ test('profile environments cannot borrow host credentials, aliases or global mod
     ANTHROPIC_API_KEY: 'host-api-key', ANTHROPIC_AUTH_TOKEN: 'host-token',
     ANTHROPIC_DEFAULT_OPUS_MODEL: 'host-opus', CLAUDE_CODE_USE_BEDROCK: '1',
     CLAUDE_CODE_USE_VERTEX: '1', CLAUDE_CODE_OAUTH_TOKEN: 'host-oauth',
-    CUMORA_TRIAGE_MODEL: 'host-fast', CUMORA_ENGINE_MODEL: 'host-big',
     CLAUDE_CONFIG_DIR: '/nonexistent-cumora-fixture',
   }
   const env = providerProfileEnv(ambient, profile)
@@ -79,7 +78,7 @@ test('profile environments cannot borrow host credentials, aliases or global mod
   assert.equal(other.ANTHROPIC_API_KEY, '')
   assert.equal(other.ANTHROPIC_AUTH_TOKEN, 'other-token')
   assert.equal(ambient.ANTHROPIC_API_KEY, 'host-api-key')
-  for (const key of ['CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'ANTHROPIC_DEFAULT_OPUS_MODEL', 'CUMORA_TRIAGE_MODEL']) {
+  for (const key of ['CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'ANTHROPIC_DEFAULT_OPUS_MODEL']) {
     assert.equal(env[key as keyof typeof env], '')
   }
   assert.deepEqual(withClaudeUserSettingsEnv(env), env)

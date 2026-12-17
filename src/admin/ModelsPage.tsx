@@ -5,7 +5,12 @@ import { useComputers } from '@/stores/computers'
 import type { Computer, EngineId } from '@/types'
 import { engineLabel } from '@/lib/engines'
 import { copyText } from '@/lib/clipboard'
-import { adminApi, type AdminModelProvider, type AdminServerModelSettings } from './api'
+import {
+  adminApi,
+  type AdminModelCombination,
+  type AdminModelProvider,
+  type AdminServerModelSettings,
+} from './api'
 
 type ModelFields = AdminServerModelSettings['models']
 type ProviderType = AdminModelProvider['providerType']
@@ -22,6 +27,10 @@ function messageKey(value: string) {
   return value as Parameters<ReturnType<typeof useT>>[0]
 }
 
+function emptyCombination(): AdminModelCombination {
+  return { id: '', name: '', models: { agent: '', support: '', compaction: '' } }
+}
+
 export function ModelsPage() {
   const t = useT()
   const [config, setConfig] = useState<AdminServerModelSettings | null>(null)
@@ -29,6 +38,7 @@ export function ModelsPage() {
   const [providerName, setProviderName] = useState('')
   const [baseUrl, setBaseUrl] = useState('')
   const [models, setModels] = useState<ModelFields>({ agent: '', support: '', compaction: '', image: '', embedding: '' })
+  const [combinations, setCombinations] = useState<AdminModelCombination[]>([])
   const [apiKey, setApiKey] = useState('')
   const [clearApiKey, setClearApiKey] = useState(false)
   const [dirty, setDirty] = useState(false)
@@ -62,7 +72,6 @@ export function ModelsPage() {
   const [addCatalogItems, setAddCatalogItems] = useState<string[]>([])
   const [addCatalogLoading, setAddCatalogLoading] = useState(false)
   const [addBusy, setAddBusy] = useState(false)
-  const [resetting, setResetting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
 
@@ -73,6 +82,7 @@ export function ModelsPage() {
     setProviderName(next.providerName)
     setBaseUrl(next.baseUrl)
     setModels(next.models)
+    setCombinations(next.combinations.map((entry) => ({ ...entry, models: { ...entry.models } })))
     setCatalogItems(next.providers.find((provider) => provider.id === next.activeProviderId)?.catalogModels ?? [])
     setApiKey('')
     setClearApiKey(false)
@@ -106,6 +116,15 @@ export function ModelsPage() {
 
   const save = async () => {
     if (saving || !config?.activeProviderId) return
+    const named = combinations.filter((entry) => entry.name.trim())
+    if (named.length !== combinations.length) {
+      setError(t('models.combinationNameRequired'))
+      return
+    }
+    if (named.some((entry) => !entry.models.agent.trim())) {
+      setError(t('models.combinationModelRequired'))
+      return
+    }
     setSaving(true)
     setError(null)
     setNotice(null)
@@ -115,6 +134,15 @@ export function ModelsPage() {
         providerName: providerName.trim(),
         baseUrl: baseUrl.trim(),
         models: Object.fromEntries(Object.entries(models).map(([key, value]) => [key, value.trim()])) as ModelFields,
+        combinations: named.map((entry) => ({
+          id: entry.id,
+          name: entry.name.trim(),
+          models: {
+            agent: entry.models.agent.trim(),
+            support: entry.models.support.trim(),
+            compaction: entry.models.compaction.trim(),
+          },
+        })),
         ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
         ...(clearApiKey ? { clearApiKey: true } : {}),
       })
@@ -220,21 +248,6 @@ export function ModelsPage() {
     }
   }
 
-  const reset = async () => {
-    if (resetting) return
-    setResetting(true)
-    setError(null)
-    setNotice(null)
-    try {
-      apply(await adminApi.resetModelConfig())
-      setNotice(t('models.reset'))
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
-    } finally {
-      setResetting(false)
-    }
-  }
-
   const refreshEngines = async () => {
     setEnginesLoading(true)
     await useComputers.getState().refresh()
@@ -274,7 +287,25 @@ export function ModelsPage() {
     setModels((current) => ({ ...current, [key]: value }))
     setDirty(true)
   }
-  const sourceLabel = config?.source === 'directory' ? t('models.sourceDirectory') : t('models.sourceEnvironment')
+  const updateCombination = (index: number, patch: Partial<AdminModelCombination> & { models?: Partial<AdminModelCombination['models']> }) => {
+    setCombinations((current) => current.map((entry, i) => i === index
+      ? {
+          ...entry,
+          ...patch,
+          models: { ...entry.models, ...(patch.models ?? {}) },
+        }
+      : entry))
+    setDirty(true)
+  }
+  const addCombination = () => {
+    setCombinations((current) => [...current, emptyCombination()])
+    setDirty(true)
+  }
+  const removeCombination = (index: number) => {
+    setCombinations((current) => current.filter((_, i) => i !== index))
+    setDirty(true)
+  }
+  const sourceLabel = config?.source === 'directory' ? t('models.sourceDirectory') : t('models.sourceNone')
   const activeProvider = config?.providers.find((provider) => provider.id === config.activeProviderId) ?? null
 
   return (
@@ -315,9 +346,11 @@ export function ModelsPage() {
                         <span className="models-provider-title">{provider.providerName}</span>
                         <span className="models-provider-endpoint">{t(messageKey(provider.providerType === 'magpie' ? 'models.magpieGateway' : 'models.openAICompatible'))} · {provider.baseUrl || t('models.defaultEndpoint')}</span>
                       </span>
-                      <span className="models-provider-model-summary">{provider.catalogModels.length
-                        ? t('models.directoryCatalogCount', { count: provider.catalogModels.length })
-                        : provider.models.agent || t('models.noModelSelected')}</span>
+                      <span className="models-provider-model-summary">{provider.combinations.length
+                        ? t('models.combinationCount', { count: provider.combinations.length })
+                        : provider.catalogModels.length
+                          ? t('models.directoryCatalogCount', { count: provider.catalogModels.length })
+                          : provider.models.agent || t('models.noModelSelected')}</span>
                       {provider.id === config.activeProviderId && <span className="models-active-pill">{t('models.active')}</span>}
                     </button>
                     {provider.catalogModels.length > 0 && (
@@ -483,8 +516,8 @@ export function ModelsPage() {
             <div className="models-panel-head">
               <div>
                 <div className="models-active-kicker">{t('models.activeConfiguration')}</div>
-                <h2 id="models-provider-heading">{activeProvider?.providerName ?? t('models.environmentProvider')}</h2>
-                <p>{activeProvider ? t('models.activeProviderDescription') : t('models.environmentDescription')}</p>
+                <h2 id="models-provider-heading">{activeProvider?.providerName ?? t('models.noProviderTitle')}</h2>
+                <p>{activeProvider ? t('models.activeProviderDescription') : t('models.noProviderDescription')}</p>
               </div>
               <div className={`models-provider-mark${activeProvider?.providerType === 'magpie' ? ' is-magpie' : ''}`} aria-hidden>
                 {activeProvider?.providerType === 'magpie' ? 'M' : '↗'}
@@ -500,8 +533,8 @@ export function ModelsPage() {
                   <Field label={t('models.baseUrl')} help={t(providerType === 'magpie' ? 'models.magpieBaseUrlHelp' : 'models.baseUrlHelp')}>
                     <input className="admin-input models-input models-mono" aria-label={t('models.baseUrl')} value={baseUrl} onChange={(e) => { setBaseUrl(e.target.value); setDirty(true) }} placeholder={t('models.baseUrlPlaceholder')} type="url" spellCheck={false} />
                   </Field>
-                  <Field label={t('models.apiKey')} help={activeProvider.apiKeySource === 'database' ? t('models.apiKeyConfigured') : activeProvider.apiKeySource === 'environment' ? t('models.apiKeyFromEnvironment') : t(providerType === 'magpie' ? 'models.magpieApiKeyHelp' : 'models.apiKeyHelp')}>
-                    <input className="admin-input models-input models-mono" aria-label={t('models.apiKey')} value={apiKey} onChange={(e) => { setApiKey(e.target.value); setClearApiKey(false); setDirty(true) }} type="password" autoComplete="new-password" placeholder={activeProvider.apiKeySource === 'database' ? t('models.apiKeyKeepPlaceholder') : activeProvider.apiKeySource === 'environment' ? t('models.apiKeyEnvironmentPlaceholder') : providerType === 'magpie' ? t('models.magpieApiKeyPlaceholder') : t('models.apiKeyPlaceholder')} spellCheck={false} />
+                  <Field label={t('models.apiKey')} help={activeProvider.apiKeySource === 'database' ? t('models.apiKeyConfigured') : t(providerType === 'magpie' ? 'models.magpieApiKeyHelp' : 'models.apiKeyHelp')}>
+                    <input className="admin-input models-input models-mono" aria-label={t('models.apiKey')} value={apiKey} onChange={(e) => { setApiKey(e.target.value); setClearApiKey(false); setDirty(true) }} type="password" autoComplete="new-password" placeholder={activeProvider.apiKeySource === 'database' ? t('models.apiKeyKeepPlaceholder') : providerType === 'magpie' ? t('models.magpieApiKeyPlaceholder') : t('models.apiKeyPlaceholder')} spellCheck={false} />
                     {activeProvider.apiKeySource === 'database' && <button type="button" className={`models-clear-key${clearApiKey ? ' is-selected' : ''}`} aria-pressed={clearApiKey} onClick={() => { setClearApiKey((value) => !value); setApiKey(''); setDirty(true) }}>{clearApiKey ? t('models.apiKeyWillClear') : t('models.clearApiKey')}</button>}
                   </Field>
                 </div>
@@ -534,21 +567,72 @@ export function ModelsPage() {
                   <datalist id="cumora-server-model-catalog">{catalogItems.map((id) => <option value={id} key={id} />)}</datalist>
                   {catalogItems.length > 0 && <div className="models-catalog-count">{t('models.catalogCount', { count: catalogItems.length })}{catalogItems.some((id) => id.startsWith('group/')) && ` ${t('models.magpieGroupsIncluded')}`}</div>}
                 </section>
+
+                <section className="models-workloads models-combinations" aria-labelledby="models-combinations-heading">
+                  <div className="models-section-heading">
+                    <div>
+                      <h3 id="models-combinations-heading">{t('models.combinationsHeading')}</h3>
+                      <p>{t('models.combinationsDescription')}</p>
+                    </div>
+                    <button type="button" className="btn-ghost models-catalog-button" onClick={addCombination} disabled={saving}>
+                      {t('models.addCombination')}
+                    </button>
+                  </div>
+                  {combinations.length === 0 ? (
+                    <div className="models-directory-empty">
+                      <div className="models-empty-mark" aria-hidden>◇</div>
+                      <div><strong>{t('models.combinationsEmptyTitle')}</strong><p>{t('models.combinationsEmptyDescription')}</p></div>
+                    </div>
+                  ) : (
+                    <div className="models-combination-list">
+                      {combinations.map((combination, index) => (
+                        <div className="models-combination-card" key={combination.id || `new-${index}`}>
+                          <div className="models-combination-top">
+                            <input
+                              className="admin-input models-input"
+                              aria-label={t('models.combinationName')}
+                              placeholder={t('models.combinationNamePlaceholder')}
+                              value={combination.name}
+                              maxLength={80}
+                              onChange={(e) => updateCombination(index, { name: e.target.value })}
+                            />
+                            <button type="button" className="models-provider-remove models-combination-remove" onClick={() => removeCombination(index)} aria-label={t('models.removeCombination', { name: combination.name || t('models.combinationUnnamed') })}>×</button>
+                          </div>
+                          <div className="models-combination-fields">
+                            {(['agent', 'support', 'compaction'] as const).map((tier) => (
+                              <label className="models-engine-field" key={tier}>
+                                <span>{t(messageKey(tier === 'agent' ? 'models.combinationAgent' : tier === 'support' ? 'models.combinationSupport' : 'models.combinationCompaction'))}</span>
+                                <input
+                                  className="admin-input models-input models-mono"
+                                  list="cumora-server-model-catalog"
+                                  value={combination.models[tier]}
+                                  maxLength={200}
+                                  spellCheck={false}
+                                  placeholder={t(tier === 'agent' ? 'models.combinationAgentPlaceholder' : 'models.combinationTierPlaceholder')}
+                                  onChange={(e) => updateCombination(index, { models: { ...combination.models, [tier]: e.target.value } })}
+                                />
+                              </label>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+
                 <div className="models-footer-note"><span className="models-note-mark" aria-hidden>i</span><p>{t('models.runtimeNote')}</p></div>
               </>
             ) : (
               <div className="models-env-summary">
-                <p>{t('models.environmentActiveSummary')}</p>
-                <ul>{USES.map((item) => <li key={item.key}><span>{t(messageKey(item.titleKey))}</span><code>{models[item.key]}</code></li>)}</ul>
+                <p>{t('models.noProviderSummary')}</p>
               </div>
             )}
           </section>
 
           <div className="models-actions">
-            <button type="button" className="btn-ghost" onClick={() => void reset()} disabled={resetting || saving}>{resetting ? t('models.resetting') : t('models.useEnvironment')}</button>
             <div className="models-action-right">
               {activeProvider && <button type="button" className="btn-ghost" onClick={() => void test()} disabled={testing || saving || dirty || !(activeProvider.apiKeyConfigured || activeProvider.providerType === 'magpie')}>{testing ? t('models.testing') : t('models.testConnection')}</button>}
-              {activeProvider && <button type="button" className="btn-primary" onClick={() => void save()} disabled={saving || resetting}>{saving ? t('common.saving') : t('models.save')}</button>}
+              {activeProvider && <button type="button" className="btn-primary" onClick={() => void save()} disabled={saving}>{saving ? t('common.saving') : t('models.save')}</button>}
             </div>
           </div>
         </>

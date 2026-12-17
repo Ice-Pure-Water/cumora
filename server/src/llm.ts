@@ -8,8 +8,8 @@
  *      sub2api OpenAI-compatible base. Per-user quotas enforced.
  *
  *   2. Else (sub2api unconfigured, or new tenant without a provisioned
- *      key yet) → legacy single `env.OPENAI_API_KEY` client pointed at
- *      OpenAI directly. No quotas — same behavior as pre-sub2api.
+ *      key yet) → the active server model provider from Admin → Models
+ *      (or the runtime directory snapshot injected into a managed pod).
  *
  * Callers pass `tenant` (= company_id). When `tenant` is null (e.g.
  * platform-wide tasks like the avatar regen of a seeded agent before
@@ -17,7 +17,7 @@
  *
  * Per-tenant client cache: OpenAI client construction is cheap but we
  * call this on every LLM hop. Cache by tenant; invalidate explicitly
- * (e.g. tier change handler) via `invalidateLlmClient(tenant)`.
+ * (e.g. when a user's credential or workspace provider changes) via `invalidateLlmClient(tenant)`.
  *
  * Critical: failures resolving the sub2api key are NEVER fatal — we
  * fall back to the legacy client. A wedged sub2api lookup must not
@@ -53,7 +53,7 @@ interface CachedClient {
   /** What we built the client from — used for cheap invalidation. */
   key: string
   /** unix-ms when the cache entry was minted; expire after 5 min so a
-   *  silent tier change / key rotation doesn't strand the cache forever
+   *  silent credential or provider rotation doesn't strand the cache forever
    *  even when the explicit invalidate path is missed. */
   mintedAt: number
 }
@@ -158,7 +158,7 @@ function withProviderRouting(client: OpenAI): OpenAI {
  *  Always returns a working client — never throws on lookup failure. */
 export async function getLlmClient(tenant: string | null): Promise<OpenAI> {
   if (testLlmOverride) return testLlmOverride(tenant)
-  // No tenant context → configured server provider / environment fallback.
+  // No tenant context → configured server provider.
   if (!tenant || !sub2apiConfigured()) return withProviderRouting(await legacyClient())
 
   const cached = cache.get(tenant)
@@ -197,8 +197,7 @@ export async function getLlmClient(tenant: string | null): Promise<OpenAI> {
   }
 }
 
-/** Drop a tenant's cached client. Call from tier-change handlers so the
- *  next LLM hop picks up the swapped key / group. */
+/** Drop a tenant's cached client after credential or provider changes. */
 export function invalidateLlmClient(tenant: string): void {
   cache.delete(tenant)
 }

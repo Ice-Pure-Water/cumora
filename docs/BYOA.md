@@ -307,7 +307,7 @@ selected engine's sandbox.
    `/runtime/inbox-triage/payload`; the server either returns a hard
    verdict (no model call needed) or the shared triage
    instructions+input, which the daemon runs on the **local** small
-   brain (haiku / gpt-5.4-mini, override `CUMORA_TRIAGE_MODEL`) in a
+   brain (the agent's configured fast model or local engine default) in a
    neutral cwd. Only `actionable=true` wakes the big engine. On
    rate-limit/timeout the gate fails closed with escalating backoff;
    triage cost is reported to `/runtime/triage`.
@@ -433,10 +433,10 @@ the completion signal and accounting is best-effort when that event is absent.
 Model selection resolves per agent as: an explicit `participants.model` /
 `fast_model` pin wins; otherwise the computer's per-engine defaults
 (`computers.engine_defaults`, configured on the Computer card in the Me page)
-fill unpinned fields; then a reported custom-Claude provider default; then the
-matching deploy-level `CUMORA_DEFAULT_*_MODEL` pin. When a custom endpoint
-owns an unnamed local default, the daemon passes no model flag rather than
-crossing a vendor-specific deployment pin into the wrong namespace.
+fill unpinned fields; otherwise the engine's own local configuration owns the
+default. Deployment environment variables are not a model-default source. When
+a custom endpoint owns an unnamed local default, the daemon passes no model
+flag rather than crossing another engine's default into the wrong namespace.
 
 ### Secure default and compatibility opt-in
 
@@ -564,31 +564,19 @@ Custom providers (CC Switch and friends) often store their endpoint,
 authentication value, and default model in `~/.claude/settings.json`. Secure
 Claude imports that provider bootstrap subset, reports the configured
 default model without reporting credentials or endpoint details, and gives it
-precedence over Cumora's deploy-level Anthropic pin for Agents left on **Follow
-engine default**. Explicit per-Agent model choices still win, as do per-engine
-defaults configured on the Computer card (`computers.engine_defaults`) — both
-let an operator name provider-specific model ids that the local CLI catalog
-cannot enumerate (e.g. a proxy endpoint's renamed model).
+precedence for Agents left on **Follow engine default**. Explicit per-Agent
+model choices still win, as do per-engine defaults configured on the Computer
+card (`computers.engine_defaults`) — both let an operator name
+provider-specific model ids that the local CLI catalog cannot enumerate (e.g. a
+proxy endpoint's renamed model). Deployment environment variables are not a
+model-default source.
 
-`CUMORA_ENGINE_MODEL` remains the operator override when the provider needs a
-different policy or an older daemon has not reported its local default:
-
-| value | effect |
-| --- | --- |
-| unset | explicit Agent pin → computer engine_defaults → reported local default → deploy pin → CLI default |
-| `local` | pass **no** model at all — the CLI runs on whatever it is already configured for, and the small/fast pin is dropped too |
-| any model id | use that model instead of the pinned one |
-
-The configured `ANTHROPIC_DEFAULT_HAIKU_MODEL` (falling back to the legacy
-`ANTHROPIC_SMALL_FAST_MODEL`) is also used for local triage. When
-a custom endpoint does not name a fast model, Cumora passes no triage model and
-lets the provider choose instead of injecting the first-party `haiku` alias.
-`CUMORA_TRIAGE_MODEL` remains an explicit override, and `cumora agent computer
-doctor` probes that same resolution path.
-
-```bash
-CUMORA_ENGINE_MODEL=local CUMORA_TRIAGE_MODEL=local-small cumora agent computer
-```
+The local Computer model default is edited in **Me → Computers → Engine models**;
+individual Bot pins are edited in the Agent editor. When both are blank, the
+selected engine uses its own local provider default. The model environment
+variables `CUMORA_ENGINE_MODEL` and `CUMORA_TRIAGE_MODEL` are retired; keep
+provider credentials and engine-native model preferences in the local CLI or
+provider configuration.
 
 ---
 

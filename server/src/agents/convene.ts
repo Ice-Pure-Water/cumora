@@ -288,7 +288,7 @@ Topic of this convene: ${args.topic}`
   const r = await client.responses.create({
     // A convene speech is the agent's real spoken contribution that humans
     // read — a real task, so the big model is sanctioned here too.
-    model: enforceModelPolicy(realTaskModel(persona.model), 'convene-speech'),
+    model: enforceModelPolicy(realTaskModel(persona.model), 'convene-speech', persona.model),
     instructions: sys,
     input: [
       ...snapshot.groundingHistory,

@@ -30,7 +30,7 @@ const MAX_INPUT_CHARS = 8000
  *  embeddings API. Production code never sets this; integration tests
  *  use it to make memory writes deterministic without spending
  *  embedding credits OR depending on the test runner having a real
- *  OPENAI_API_KEY in env. */
+ *  server model provider in Admin → Models. */
 let testEmbedOverride: ((text: string) => string | null | Promise<string | null>) | null = null
 export function __setEmbedTextOverrideForTesting(fn: typeof testEmbedOverride): void {
   testEmbedOverride = fn

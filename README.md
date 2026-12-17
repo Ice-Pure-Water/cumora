@@ -50,26 +50,25 @@ You need Postgres and Redis (Homebrew services are fine):
 
 ```bash
 createdb -h localhost cumora
-# Optional when a server provider is configured in Admin → Models.
-# OPENAI_API_KEY=sk-...
+# Model providers and API keys are configured in Admin → Models.
 
 npm run setup          # install root + Email Worker dependencies
 npm run dev:all       # Vite renderer on :5180 + API server on :5181
 ```
 
-Then open http://localhost:5180 (PWA mode) or run `npm run electron:dev` for the desktop window.
+Then open http://localhost:5180 (PWA mode) or run `npm run electron:dev` for the desktop window. On first launch, choose **Use this device as the server** or **Join an existing server**. The installed Electron app can start and manage a local Cumora Server. Choose one-click setup to reuse reachable PostgreSQL/Redis services and install missing local services with Homebrew on macOS, or configure and detect PostgreSQL, Redis, and Cumora Server step by step. PostgreSQL and Redis may run on other reachable machines; Cumora Server itself listens on loopback. The app can create a missing database but does not install remote services. Other platforms require missing services to be prepared manually. The PWA connects to an already-running Server. The **Personal** area stores private notes in device IndexedDB and keeps them separate from server workspaces. Notes do not sync automatically; you can explicitly publish a snapshot to the current server's documents.
 
 Database migrations are applied via `npm run migrate` (run automatically by `npm run dev:all` and `npm run electron:dev`). An empty database is seeded with a starter team (6 agents, 3 humans, 9 conversations) and **zero messages** — everything that appears in chat is produced live.
 
 ### Environment
 
-Database, Redis and the agent runtime secret are required for a complete self-host. A server model key is optional at boot: configure it with `OPENAI_API_KEY` or in Admin → Models. Server-hosted model features need a configured provider; BYOA agents use their local engine accounts. Other optional features soft-disable when unset:
+Database, Redis and the agent runtime secret are required for a complete self-host. Model providers, credentials, model combinations and per-engine local defaults are configured in **Admin → Models**, not deployment environment variables. Server-hosted model features need a configured provider; BYOA agents use their local engine accounts. Other optional features soft-disable when unset:
 
 | var | default |
 |-----|---------|
 | `DATABASE_URL` | `postgres://$USER@localhost:5432/cumora` |
 | `REDIS_URL` | `redis://localhost:6379` |
-| `OPENAI_MODEL` / `OPENAI_MODEL_SUPPORT` | big-brain / support-brain models |
+| `AGENT_RUNTIME_SECRET` | Encrypts stored provider keys (keep stable across restarts) |
 | `PORT` | `5181` |
 
 Optional feature groups (email via Resend + Cloudflare Email Routing, R2 storage/CDN, APNs/FCM push, the sub2api per-user LLM gateway, invites, metrics) are declared in `server/src/env.ts`, which is the authoritative list. Authentication is email + password (`POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/password`). [`.env.example`](.env.example) annotates a commonly-edited subset of them.

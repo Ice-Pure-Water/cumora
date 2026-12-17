@@ -4,12 +4,18 @@ const path = require('node:path')
 const fs = require('node:fs')
 const http = require('node:http')
 const crypto = require('node:crypto')
+const os = require('node:os')
 const { pathToFileURL } = require('node:url')
 const { initialWindowSize } = require('./window-size.cjs')
 const autoUpdater = require('./autoUpdater.cjs')
+const { LocalServerManager } = require('./local-server.cjs')
+const { ComputerManager } = require('./computer-manager.cjs')
 
 const isDev = !app.isPackaged
 const DEV_URL = process.env.ELECTRON_RENDERER_URL || 'http://localhost:5180'
+let localServerManager = null
+let computerManager = null
+let localServerQuitPending = false
 
 // ============== `app://` scheme — packaged renderer is served from here ==
 // Production packaging would otherwise load index.html over `file://`,
@@ -1482,6 +1488,166 @@ ipcMain.handle('app:is-focused', () => {
   return !!(mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused())
 })
 
+function assertMainRenderer(event) {
+  if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) {
+    throw new Error('local Server controls are only available to the main window')
+  }
+}
+
+ipcMain.handle('server:defaults', (event) => {
+  assertMainRenderer(event)
+  return localServerManager?.defaults(os.userInfo().username) ?? {
+    databaseUrl: `postgres://${encodeURIComponent(os.userInfo().username)}@localhost:5432/cumora`,
+    redisUrl: 'redis://localhost:6379',
+    adminEmail: '',
+    port: 5181,
+    autoStart: true,
+    installPostgres: process.platform === 'darwin',
+    installRedis: process.platform === 'darwin',
+  }
+})
+
+ipcMain.handle('server:status', (event, origin) => {
+  assertMainRenderer(event)
+  if (origin !== undefined && (typeof origin !== 'string' || origin.length > 512)) return { mode: 'failed', code: 'invalid-server-config' }
+  return localServerManager?.status(origin || '') ?? { mode: 'unsupported' }
+})
+
+ipcMain.handle('server:probe', async (event, raw) => {
+  assertMainRenderer(event)
+  if (!localServerManager || !raw || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, code: 'invalid-server-config' }
+  const allowed = new Set(['databaseUrl', 'redisUrl'])
+  if (Object.keys(raw).some((key) => !allowed.has(key))
+      || (raw.databaseUrl !== undefined && typeof raw.databaseUrl !== 'string')
+      || (raw.redisUrl !== undefined && typeof raw.redisUrl !== 'string')) return { ok: false, code: 'invalid-server-config' }
+  return localServerManager.probeDependencies(raw)
+})
+
+ipcMain.handle('server:ensure-dependency', async (event, raw) => {
+  assertMainRenderer(event)
+  if (!localServerManager || !raw || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, code: 'invalid-server-config' }
+  const allowed = new Set(['kind', 'databaseUrl', 'redisUrl', 'installPostgres', 'installRedis'])
+  if (Object.keys(raw).some((key) => !allowed.has(key))
+      || (raw.kind !== 'postgres' && raw.kind !== 'redis')
+      || (raw.databaseUrl !== undefined && typeof raw.databaseUrl !== 'string')
+      || (raw.redisUrl !== undefined && typeof raw.redisUrl !== 'string')
+      || (raw.installPostgres !== undefined && typeof raw.installPostgres !== 'boolean')
+      || (raw.installRedis !== undefined && typeof raw.installRedis !== 'boolean')) return { ok: false, code: 'invalid-server-config' }
+  return localServerManager.ensureDependency(raw.kind, raw)
+})
+
+ipcMain.handle('server:start', (event, raw) => {
+  assertMainRenderer(event)
+  if (!localServerManager || !raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ok: false, code: 'invalid-server-config' }
+  }
+  const allowed = new Set(['databaseUrl', 'redisUrl', 'adminEmail', 'port', 'autoStart', 'installPostgres', 'installRedis', 'installDependencies'])
+  if (Object.keys(raw).some((key) => !allowed.has(key))) return { ok: false, code: 'invalid-server-config' }
+  if (typeof raw.databaseUrl !== 'string' || raw.databaseUrl.length > 2_000
+      || typeof raw.redisUrl !== 'string' || raw.redisUrl.length > 2_000
+      || typeof raw.adminEmail !== 'string' || raw.adminEmail.length > 254
+      || !Number.isInteger(raw.port)
+      || (raw.autoStart !== undefined && typeof raw.autoStart !== 'boolean')
+      || (raw.installPostgres !== undefined && typeof raw.installPostgres !== 'boolean')
+      || (raw.installRedis !== undefined && typeof raw.installRedis !== 'boolean')
+      || (raw.installDependencies !== undefined && typeof raw.installDependencies !== 'boolean')) return { ok: false, code: 'invalid-server-config' }
+  return localServerManager.start({
+    databaseUrl: raw.databaseUrl,
+    redisUrl: raw.redisUrl,
+    adminEmail: raw.adminEmail,
+    port: raw.port,
+    autoStart: raw.autoStart !== false,
+    installPostgres: raw.installPostgres ?? raw.installDependencies ?? false,
+    installRedis: raw.installRedis ?? raw.installDependencies ?? false,
+  })
+})
+
+ipcMain.handle('server:start-saved', (event, force = false) => {
+  assertMainRenderer(event)
+  if (typeof force !== 'boolean') return { ok: false, code: 'invalid-server-config' }
+  return localServerManager?.startSaved(force) ?? { ok: false, code: 'server-manager-unavailable' }
+})
+
+ipcMain.handle('server:stop', (event) => {
+  assertMainRenderer(event)
+  return localServerManager?.stop() ?? { ok: false, code: 'server-manager-unavailable' }
+})
+
+ipcMain.handle('server:restart', (event) => {
+  assertMainRenderer(event)
+  return localServerManager?.restart() ?? { ok: false, code: 'server-manager-unavailable' }
+})
+
+ipcMain.handle('server:set-auto-start', async (event, enabled) => {
+  assertMainRenderer(event)
+  if (typeof enabled !== 'boolean') return { ok: false, code: 'invalid-server-config' }
+  const result = await (localServerManager?.setAutoStart(enabled) ?? { ok: false, code: 'server-manager-unavailable' })
+  await refreshLoginItem()
+  return result
+})
+
+ipcMain.handle('computer:doctor', (event) => {
+  assertMainRenderer(event)
+  return computerManager?.doctor() ?? { ok: false, code: 'computer-manager-unavailable' }
+})
+
+ipcMain.handle('computer:status', (event) => {
+  assertMainRenderer(event)
+  return computerManager?.status() ?? { mode: 'unpaired' }
+})
+
+ipcMain.handle('computer:connect', async (event, raw) => {
+  assertMainRenderer(event)
+  if (!computerManager || !raw || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, code: 'invalid-computer-config' }
+  const allowed = new Set(['pairingCode', 'serverUrl', 'engine'])
+  if (Object.keys(raw).some((key) => !allowed.has(key))
+      || typeof raw.pairingCode !== 'string' || raw.pairingCode.length > 256
+      || typeof raw.serverUrl !== 'string' || raw.serverUrl.length > 512
+      || (raw.engine !== undefined && typeof raw.engine !== 'string')) return { ok: false, code: 'invalid-computer-config' }
+  const result = await computerManager.connect({ pairingCode: raw.pairingCode, serverUrl: raw.serverUrl, engine: raw.engine })
+  if (result.ok) await refreshLoginItem()
+  return result
+})
+
+ipcMain.handle('computer:start-saved', (event, force = false) => {
+  assertMainRenderer(event)
+  if (typeof force !== 'boolean') return { ok: false, code: 'invalid-computer-config' }
+  return computerManager?.startSaved(force) ?? { ok: false, code: 'computer-manager-unavailable' }
+})
+
+ipcMain.handle('computer:stop', (event) => {
+  assertMainRenderer(event)
+  return computerManager?.stop() ?? { ok: false, code: 'computer-manager-unavailable' }
+})
+
+ipcMain.handle('computer:set-active-server', async (event, origin) => {
+  assertMainRenderer(event)
+  if (typeof origin !== 'string' || origin.length > 512) return { ok: false, code: 'invalid-server-origin' }
+  const result = await (computerManager?.setActiveServer(origin) ?? { ok: false, code: 'computer-manager-unavailable' })
+  if (result.ok) await refreshLoginItem()
+  return result
+})
+
+ipcMain.handle('computer:set-auto-start', async (event, enabled) => {
+  assertMainRenderer(event)
+  if (typeof enabled !== 'boolean') return { ok: false, code: 'invalid-computer-config' }
+  const result = await (computerManager?.setAutoStart(enabled) ?? { ok: false, code: 'computer-manager-unavailable' })
+  if (result.ok) await refreshLoginItem()
+  return result
+})
+
+async function refreshLoginItem() {
+  if (!app.isPackaged) return
+  try {
+    const localConfig = await localServerManager?.readConfig()
+    const computerSettings = await computerManager?.readSettings()
+    const openAtLogin = localConfig?.autoStart === true || computerSettings?.autoStart === true
+    app.setLoginItemSettings({ openAtLogin, openAsHidden: true })
+  } catch (error) {
+    console.warn('[login-item] could not sync local service startup:', error?.message || error)
+  }
+}
+
 // Pairing commands must copy even immediately after a native confirmation
 // dialog, when Chromium can still consider the renderer document unfocused.
 ipcMain.handle('clipboard:write-text', (event, value) => {
@@ -1602,6 +1768,22 @@ app.on('second-instance', (_event, argv) => {
 }
 
 app.whenReady().then(() => {
+  localServerManager = new LocalServerManager({
+    userDataPath: app.getPath('userData'),
+    appPath: app.getAppPath(),
+    execPath: process.execPath,
+    isPackaged: app.isPackaged,
+    env: process.env,
+    log: (message) => console.warn(message),
+  })
+  computerManager = new ComputerManager({
+    userDataPath: app.getPath('userData'),
+    appPath: app.getAppPath(),
+    execPath: process.execPath,
+    homePath: os.homedir(),
+    env: process.env,
+    log: (message) => console.warn(message),
+  })
   // Follow the OS so `prefers-color-scheme` in the renderer is honest.
   // The renderer sends `theme:set` when the user pins light or dark.
   // Previously this was forced to light on Darwin because the UI had
@@ -1625,6 +1807,15 @@ app.whenReady().then(() => {
   })
 
   createWindow()
+  void localServerManager.startSaved().then((result) => {
+    if (!result.ok && result.code !== 'auto-start-disabled') console.warn('[local-server] automatic start failed:', result.code)
+  })
+  void computerManager.startSaved().then((result) => {
+    if (!result.ok && result.code !== 'computer-auto-start-disabled' && result.code !== 'computer-not-paired') {
+      console.warn('[computer] automatic start failed:', result.code)
+    }
+  })
+  void refreshLoginItem()
   // Notification window is no longer created at boot — it spawns on the
   // first `notification:push` IPC and self-destroys when the last toast
   // dismisses. See `notification:push` / `notification:set-interactive`.
@@ -1777,7 +1968,16 @@ app.on('window-all-closed', () => {
 //     on 127.0.0.1:47823 indefinitely. The Node event loop won't exit
 //     while a server is listening, so even after all windows are gone
 //     the process can sit forever.
-app.on('before-quit', () => {
+app.on('before-quit', (event) => {
+  if ((localServerManager?.child || computerManager?.child) && !localServerQuitPending) {
+    event.preventDefault()
+    localServerQuitPending = true
+    void Promise.all([
+      localServerManager?.stop(),
+      computerManager?.stop(),
+    ]).finally(() => app.quit())
+    return
+  }
   // Flip the close-to-hide guard so the main window's `close` handler
   // lets the close actually happen during real quit (Cmd-Q, tray menu
   // Quit, window-all-closed on Win/Linux). Without this, every quit

@@ -2541,7 +2541,7 @@ async function generateAndUploadImage(opts: {
   prompt: string
   size: string
   /** Tenant for sub2api routing. When null, falls back to the legacy
-   *  shared OPENAI_API_KEY. */
+   *  active server model provider. */
   tenant: string | null
   /** Agent invoking the tool (for ledger attribution). The peer-agent claim
    *  on this work uses the same id, so we already have it at every callsite. */

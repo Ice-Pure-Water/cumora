@@ -737,7 +737,7 @@ interface RuntimeTriagePayload {
 function parseArgs(argv: string[]): {
   pair?: string; server?: string; engine?: string; provider?: string
   installService?: boolean; uninstallService?: boolean; restart?: boolean; stop?: boolean
-  status?: boolean; logs?: boolean; version?: boolean; doctor?: boolean; help?: boolean
+  status?: boolean; logs?: boolean; version?: boolean; doctor?: boolean; checkEngines?: boolean; help?: boolean
   codexLogin?: boolean; migrateCodexSessions?: boolean
 } {
   const out: ReturnType<typeof parseArgs> = {}
@@ -758,6 +758,7 @@ function parseArgs(argv: string[]): {
     else if (argv[i] === '--status') out.status = true
     else if (argv[i] === '--logs') out.logs = true
     else if (argv[i] === '--doctor' || argv[i] === 'doctor') out.doctor = true
+    else if (argv[i] === '--check-engines') out.checkEngines = true
     else if (argv[i] === '--codex-login') out.codexLogin = true
     else if (argv[i] === '--migrate-codex-sessions') out.migrateCodexSessions = true
     else if (argv[i] === '--version' || argv[i] === '-v') out.version = true
@@ -1133,6 +1134,7 @@ function helpText(): string {
     '',
     'Diagnostics:',
     '  --doctor             check engines, PATH, login/quota',
+    '  --check-engines      check installed and safe-to-run engines without model calls',
     '  --provider <id>      with --doctor: check one local Claude provider profile',
     '  --version, -v        print the daemon version',
     '  --help, -h           show this help',
@@ -1916,49 +1918,21 @@ class HopReporter {
   }
 }
 
-/** CUMORA_ENGINE_MODEL value meaning "impose no model at all — use whatever
- *  the local CLI is already configured for". */
-const ENGINE_MODEL_LOCAL = 'local'
-
-/** The model the LOCAL engine should run this agent's turns on.
- *
- *  BYOA wakes omit `--model` by default so the CLI/account uses its own
- *  default. (Secure Codex deliberately ignores user config.) The daemon
- *  discovery list leaves `agent.model` unset; `CUMORA_ENGINE_MODEL=local`
- *  is the same no-pin path. A concrete `CUMORA_ENGINE_MODEL` still overrides.
- *
- *  Exported for tests. */
-export function resolveEngineModel(
-  configured: string | null | undefined,
-  override: string | undefined,
-): string | null {
-  const o = override?.trim()
-  if (!o) return modelIdOrNull(configured)
-  if (o.toLowerCase() === ENGINE_MODEL_LOCAL) return null
-  return modelIdOrNull(o)
+/** Resolve the local engine model pin. An unset pin leaves the selected
+ * local CLI/provider configuration in control. */
+export function resolveEngineModel(configured: string | null | undefined): string | null {
+  return modelIdOrNull(configured)
 }
 
-/** The same knob governs the small-brain pin. `local` has to impose NOTHING:
- *  otherwise ANTHROPIC_SMALL_FAST_MODEL would still name a model the custom
- *  provider lacks, and the CLI's own quick calls would fail instead of the turn.
- *  A concrete override only replaces the big-brain pin, so fast_model is left
- *  alone there. */
-export function resolveEngineFastModel(
-  configured: string | null | undefined,
-  override: string | undefined,
-): string | null {
-  return override?.trim().toLowerCase() === ENGINE_MODEL_LOCAL ? null : modelIdOrNull(configured)
+/** Resolve the optional local fast-model pin. */
+export function resolveEngineFastModel(configured: string | null | undefined): string | null {
+  return modelIdOrNull(configured)
 }
 
-/** Resolve the actual classifier model. A member-specific small brain is more
- * precise than the legacy computer-wide knob; `local` can still suppress the
- * member pin through resolveEngineFastModel(). Exported for regression tests. */
-export function resolveTriageModel(
-  configured: string | null | undefined,
-  computerDefault: string | undefined,
-  engineOverride: string | undefined,
-): string | undefined {
-  return resolveEngineFastModel(configured, engineOverride)?.trim() || computerDefault?.trim() || undefined
+/** Resolve triage to the Agent's configured fast model or the local engine's
+ * own default; no deployment environment fallback is consulted. */
+export function resolveTriageModel(configured: string | null | undefined, localDefault?: string | undefined): string | undefined {
+  return modelIdOrNull(configured)?.trim() || localDefault?.trim() || undefined
 }
 
 export class AgentRunner {
@@ -2493,25 +2467,25 @@ export class AgentRunner {
    *  original PATH so model-writable <home>/bin cannot shadow the engine binary;
    *  compatibility mode alone exposes its legacy CLI shim there. No server URL
    *  or bearer token crosses the model-process boundary. */
-  /** Big-brain model for the local engine, after the CUMORA_ENGINE_MODEL escape. */
+  /** Big-brain model for the local engine. The Agent pin wins; blank follows
+   * the selected local engine/provider configuration. */
   private engineModel(): string | null {
     if (this.provider) return this.agent.model || this.provider.model
-    return resolveEngineModel(this.agent.model, process.env.CUMORA_ENGINE_MODEL)
+    return resolveEngineModel(this.agent.model)
   }
 
-  /** Small/fast-brain model for the local engine, after the same escape. */
+  /** Small/fast-brain model for the local engine. */
   private engineFastModel(): string | null {
     if (this.provider) return this.agent.fastModel || this.provider.fastModel
-    return resolveEngineFastModel(this.agent.fastModel, process.env.CUMORA_ENGINE_MODEL)
+    return resolveEngineFastModel(this.agent.fastModel)
   }
 
-  /** Per-agent small brain wins over the computer-wide compatibility knob.
-   * This makes participants.fast_model real for every adapter whose classify()
-   * already accepts a model, while preserving CUMORA_TRIAGE_MODEL as a fallback
-   * for old deployments and engines left on their default. */
+  /** Per-agent small brain wins. A blank pin follows the local engine's own
+   * triage/default behavior; model choices are configured on the Agent or
+   * Computer, not through daemon environment variables. */
   private triageModelPin(): string | undefined {
     if (this.provider) return this.agent.fastModel || this.provider.fastModel
-    return resolveTriageModel(this.agent.fastModel, process.env.CUMORA_TRIAGE_MODEL, process.env.CUMORA_ENGINE_MODEL)
+    return resolveTriageModel(this.agent.fastModel)
   }
 
   private engineEnv(): NodeJS.ProcessEnv {
@@ -2757,7 +2731,7 @@ export class AgentRunner {
     }
   }
 
-  /** Triage model id for pricing, honoring the agent pin then CUMORA_TRIAGE_MODEL. Cursor,
+  /** Triage model id for pricing, honoring the agent fast-model pin. Cursor,
    *  OpenCode, pi and Antigravity have no universal cheap alias, so a reported/pinned stream
    *  model wins and the agent model is only a fallback. */
   private triageModel(): string {
@@ -4677,7 +4651,7 @@ export async function restartService(hooks: RestartServiceHooks = {}): Promise<v
  *  match incidentally elsewhere in the command line. */
 export const ONE_SHOT_FLAGS = [
   'stop', 'status', 'restart', 'logs', 'version', 'install-service',
-  'uninstall-service', 'pair', 'doctor', 'provider', 'help',
+  'uninstall-service', 'pair', 'doctor', 'check-engines', 'provider', 'help',
   'codex-login', 'migrate-codex-sessions',
 ] as const
 const ONE_SHOT_FLAG_RE = new RegExp(`--(?:${ONE_SHOT_FLAGS.join('|')})\\b`)
@@ -4687,7 +4661,7 @@ const ONE_SHOT_FLAG_RE = new RegExp(`--(?:${ONE_SHOT_FLAGS.join('|')})\\b`)
  *  them to the command instead of matching the bare word, so a path like
  *  /opt/doctor-tools/ still reads as a daemon — the same rule the `--`
  *  anchoring exists for. */
-const ONE_SHOT_SUBCOMMAND_RE = /\bagent computer (?:doctor|help)\b/
+const ONE_SHOT_SUBCOMMAND_RE = /\bagent computer (?:doctor|help|--check-engines)\b/
 
 /** Is this `ps`-reported command line a long-running BYOA daemon that `--stop`
  *  should kill? True only for `agent computer` with no one-shot flag.
@@ -5149,6 +5123,11 @@ export async function runComputerDaemon(argv: string[]): Promise<void> {
   if (args.migrateCodexSessions) {
     const agents = await migrateCodexSessions()
     console.log(`Migrated ${agents.length} Codex session(s) to ${codexRuntimeHome()}${agents.length ? `: ${agents.join(', ')}` : ''}. Personal Codex data was left in place.`)
+    return
+  }
+  if (args.checkEngines) {
+    const evaluated = await requireLocalEngine(args.engine)
+    console.log(JSON.stringify({ runnable: evaluated.runnable, blocked: evaluated.blocked }))
     return
   }
   if (args.doctor) { await runDoctor(args.provider); return }

@@ -20,7 +20,6 @@ const ORIGINAL_PATH = process.env.PATH
 const tempDirs: string[] = []
 
 afterEach(async () => {
-  delete process.env.CUMORA_TRIAGE_MODEL
   delete process.env.CUMORA_AGY_POST_REPLY_GRACE_MS
   process.env.PATH = ORIGINAL_PATH
   await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })))
@@ -293,9 +292,8 @@ test('antigravity keeps its usage baseline across a result that reports no usage
   assert.deepEqual(hops.map((hop) => hop.usage), [first.usage, third.usage])
 })
 
-test('antigravity classify runs in plan mode with --sandbox and honors CUMORA_TRIAGE_MODEL', async () => {
+test('antigravity classify runs in plan mode with --sandbox and its local default', async () => {
   const f = await fixture()
-  process.env.CUMORA_TRIAGE_MODEL = 'Gemini 3.5 Flash (Low)'
   const result = await getAdapter('antigravity').classify({
     cwd: f.home,
     prompt: 'classify this',
@@ -308,7 +306,7 @@ test('antigravity classify runs in plan mode with --sandbox and honors CUMORA_TR
   const start = records.find((record) => record.type === 'start') as { argv: string[] }
   assert.ok(start.argv.includes('--sandbox'), 'triage keeps the read-only plan sandbox')
   assert.equal(start.argv[start.argv.indexOf('--mode') + 1], 'plan')
-  assert.equal(start.argv[start.argv.indexOf('--model') + 1], 'Gemini 3.5 Flash (Low)')
+  assert.equal(start.argv.includes('--model'), false, 'blank fast-model pin follows Antigravity local settings')
 })
 
 test('antigravity failed result surfaces its reason and still reports spent usage', async () => {

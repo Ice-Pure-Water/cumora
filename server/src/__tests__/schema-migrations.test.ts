@@ -26,6 +26,7 @@ const { agentNativeFastModeChecksum } = await import('../db/migrations/0011-agen
 const { messageAttachmentsChecksum } = await import('../db/migrations/0012-message-attachments.js')
 const { attachmentGrantsChecksum } = await import('../db/migrations/0013-attachment-grants.js')
 const { computerUnsandboxedModeChecksum } = await import('../db/migrations/0014-computer-unsandboxed-mode.js')
+const { serverPolicyChecksum } = await import('../db/migrations/0015-server-policy.js')
 const { verifySchemaCompatibility } = await import('../db/schema-version.js')
 type SchemaVersionQueryable = import('../db/schema-version.js').SchemaVersionQueryable
 
@@ -85,6 +86,10 @@ test('the attachment grants migration matches its immutable manifest checksum', 
 
 test('the Computer unsandboxed mode migration matches its immutable manifest checksum', () => {
   assert.equal(computerUnsandboxedModeChecksum(), SCHEMA_MIGRATIONS[13].checksum)
+})
+
+test('the Server policy migration matches its immutable manifest checksum', () => {
+  assert.equal(serverPolicyChecksum(), SCHEMA_MIGRATIONS[14].checksum)
 })
 
 test('the migration owner accepts an exact prefix and reports its pending suffix', () => {

@@ -30,13 +30,13 @@ import { startDbGcWorker, stopDbGcWorker } from './db-gc.js'
 import { startCalendarScheduler, stopCalendarScheduler } from './calendar.js'
 import { startPollExpirationSweeper, stopPollExpirationSweeper } from './polls.js'
 import { startLlmRollupRefresher, stopLlmRollupRefresher } from './agents/llm-rollup.js'
-import { startTrialSweepWorker, stopTrialSweepWorker } from './trial-sweep.js'
 import { seedAdmins } from './admin.js'
 import { notifyAlert } from './alerting.js'
 import { startShippingMaintenance } from './shipping-maintenance.js'
 import { startRealtimeOutboxWorker, stopRealtimeOutboxWorker } from './realtime-outbox.js'
 import { startWorkspaceCleanupWorker, stopWorkspaceCleanupWorker } from './workspace-cleanup.js'
 import { initializeModelSettings, serverModelDefaults } from './model-config.js'
+import { serverListenOptions } from './server-config.js'
 
 const BOOT_BACKFILL_LOCK_KEY = 7_643_178_926_532n
 
@@ -230,10 +230,11 @@ async function main() {
   // doc redis channels here so two server instances stay convergent.
   bootDocumentBus()
 
-  server.listen(env.PORT, () => {
+  const onListen = (): void => {
     const models = serverModelDefaults()
-    console.log(`[boot] cumora server :${env.PORT} · instance ${env.INSTANCE_ID} · model ${models.models.agent}`)
-  })
+    console.log(`[boot] cumora server :${env.PORT}${env.HOST ? ` (${env.HOST})` : ''} · instance ${env.INSTANCE_ID} · model ${models.models.agent}`)
+  }
+  server.listen(serverListenOptions(env.HOST, env.PORT), onListen)
 
   // Seed and backfill after listen. They used to run first, so a rollout
   // could not become ready until every replica had scanned the tables.
@@ -305,10 +306,6 @@ async function main() {
   // touch object storage on its own). Disabled with EMAIL_GC_INTERVAL_MS=0.
   startEmailGcWorker()
   startDbGcWorker()
-
-  // Mobile Pro-trial expiry — hourly sweep that downgrades lapsed trials
-  // back to free (mirrors sub2api via the same path the admin UI uses).
-  startTrialSweepWorker()
 
   // Calendar dispatcher — once a minute, scan calendar_events for due
   // occurrences and post the scheduled prompt into the target conversation
@@ -404,7 +401,6 @@ async function main() {
     stopCalendarScheduler()
     stopPollExpirationSweeper()
     stopLlmRollupRefresher()
-    stopTrialSweepWorker()
     for (const socket of wss.clients) {
       try { socket.close(1001, 'server shutting down') } catch { /* ignore */ }
     }

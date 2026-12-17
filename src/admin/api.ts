@@ -48,8 +48,6 @@ async function http<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>
 }
 
-export type Tier = 'free' | 'pro' | 'max'
-
 export interface AdminUser {
   id: string
   email: string
@@ -57,7 +55,6 @@ export interface AdminUser {
   /** Always non-null: server falls back to a gravatar identicon when
    *  users.avatar_url is NULL (legacy users / dev seed). */
   avatarUrl: string
-  tier: Tier
   isAdmin: boolean
   sub2apiUserId: number | null
   createdAt: string
@@ -103,12 +100,33 @@ export interface AdminSettings {
   signups_paused: boolean
 }
 
+export interface AdminServerPolicy {
+  managedExecutionEnabled: boolean
+  limits: {
+    companiesPerUser: number | null
+    agentsPerCompany: number | null
+    humansPerCompany: number | null
+  }
+  sub2apiGroupId: number | null
+}
+
+export interface AdminModelCombination {
+  id: string
+  name: string
+  models: {
+    agent: string
+    support: string
+    compaction: string
+  }
+}
+
 export interface AdminModelProvider {
   id: string
   providerType: 'openai-compatible' | 'magpie'
   providerName: string
   baseUrl: string
   catalogModels: string[]
+  combinations: AdminModelCombination[]
   models: {
     agent: string
     support: string
@@ -117,7 +135,7 @@ export interface AdminModelProvider {
     embedding: string
   }
   apiKeyConfigured: boolean
-  apiKeySource: 'environment' | 'database' | 'none'
+  apiKeySource: 'database' | 'none'
 }
 
 export interface AdminServerModelSettings {
@@ -126,14 +144,15 @@ export interface AdminServerModelSettings {
   baseUrl: string
   models: AdminModelProvider['models']
   apiKeyConfigured: boolean
-  apiKeySource: 'environment' | 'database' | 'none'
-  source: 'environment' | 'directory'
+  apiKeySource: 'database' | 'none'
+  source: 'directory' | 'none'
   activeProviderId: string | null
   providers: AdminModelProvider[]
+  combinations: AdminModelCombination[]
 }
 
 export interface AdminStats {
-  users: { total: number; admins: number; tiers: { free: number; pro: number; max: number } }
+  users: { total: number; admins: number }
   waitlist: { pending: number; approved: number; rejected: number }
   companies: number
   agents: number
@@ -324,6 +343,9 @@ export const adminApi = {
   settings: () => http<AdminSettings>('/settings'),
   setSettings: (patch: Partial<AdminSettings>) =>
     http<AdminSettings>('/settings', { method: 'PUT', body: JSON.stringify(patch) }),
+  serverPolicy: () => http<AdminServerPolicy>('/server-policy'),
+  saveServerPolicy: (policy: AdminServerPolicy) =>
+    http<AdminServerPolicy>('/server-policy', { method: 'PUT', body: JSON.stringify(policy) }),
   modelConfig: () => http<AdminServerModelSettings>('/model-config'),
   addModelProvider: (input: {
     providerType: 'openai-compatible' | 'magpie'
@@ -343,6 +365,7 @@ export const adminApi = {
     providerName: string
     baseUrl: string
     models: AdminServerModelSettings['models']
+    combinations?: AdminModelCombination[]
     apiKey?: string
     clearApiKey?: boolean
   }) => http<AdminServerModelSettings>('/model-config', {
@@ -351,12 +374,10 @@ export const adminApi = {
   testModelConfig: () => http<{ ok: true; detail: string }>('/model-config/test', { method: 'POST', body: '{}' }),
   modelCatalog: (input: { providerType: 'openai-compatible' | 'magpie'; baseUrl: string; apiKey?: string; providerId?: string }) =>
     http<{ items: string[] }>('/model-config/catalog', { method: 'POST', body: JSON.stringify(input) }),
-  resetModelConfig: () => http<AdminServerModelSettings>('/model-config', { method: 'DELETE' }),
 
-  listUsers: (params: { q?: string; tier?: Tier | ''; limit?: number; offset?: number } = {}) => {
+  listUsers: (params: { q?: string; limit?: number; offset?: number } = {}) => {
     const qs = new URLSearchParams()
-    if (params.q)      qs.set('q', params.q)
-    if (params.tier)   qs.set('tier', params.tier)
+    if (params.q) qs.set('q', params.q)
     if (params.limit)  qs.set('limit', String(params.limit))
     if (params.offset) qs.set('offset', String(params.offset))
     const s = qs.toString()
@@ -367,7 +388,7 @@ export const adminApi = {
   getUser: (id: string) => http<AdminUserDetail>(`/users/${id}`),
   patchUser: (
     id: string,
-    patch: { tier?: Tier; isAdmin?: boolean; suspended?: boolean; suspensionReason?: string | null },
+    patch: { isAdmin?: boolean; suspended?: boolean; suspensionReason?: string | null },
   ) =>
     http<AdminUser>(`/users/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }),
 

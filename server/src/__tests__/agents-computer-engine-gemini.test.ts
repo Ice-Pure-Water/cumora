@@ -24,7 +24,6 @@ const tempDirs: string[] = []
 afterEach(async () => {
   delete process.env.CUMORA_GEMINI_ARGS
   delete process.env.CUMORA_TRIAGE_ARGS
-  delete process.env.CUMORA_TRIAGE_MODEL
   process.env.PATH = ORIGINAL_PATH
   await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })))
 })
@@ -343,22 +342,18 @@ test('triage fails closed when its tool-free settings cannot be installed', { sk
   )
 })
 
-test('CUMORA_TRIAGE_MODEL overrides the triage model', { skip: IS_WIN }, async () => {
-  process.env.CUMORA_TRIAGE_MODEL = 'gemini-2.5-flash'
+test("Gemini triage uses the local engine's small default without environment overrides", { skip: IS_WIN }, async () => {
   const f = await fixture()
   await getAdapter('gemini').classify({ cwd: f.home, prompt: 'x', env: f.env, ...noop })
   const [call] = await fakeLog(f)
-  assert.equal(call.argv[call.argv.indexOf('--model') + 1], 'gemini-2.5-flash')
+  assert.equal(call.argv[call.argv.indexOf('--model') + 1], 'gemini-2.5-flash-lite')
 })
 
-test('the small doctor probe runs the SAME model triage does', { skip: IS_WIN }, async () => {
-  // Otherwise doctor reports a red small brain for an operator whose triage
-  // model is configured correctly.
-  process.env.CUMORA_TRIAGE_MODEL = 'gemini-2.5-flash'
+test('the small doctor probe uses the local engine default', { skip: IS_WIN }, async () => {
   const f = await fixture()
   await getAdapter('gemini').probe({ tier: 'small', cwd: f.home, env: f.env, signal: noop.signal })
   const [call] = await fakeLog(f)
-  assert.equal(call.argv[call.argv.indexOf('--model') + 1], 'gemini-2.5-flash')
+  assert.equal(call.argv[call.argv.indexOf('--model') + 1], 'gemini-2.5-flash-lite')
 })
 
 test('the wake probe is skipped because the wake IS the one-shot path', { skip: IS_WIN }, async () => {

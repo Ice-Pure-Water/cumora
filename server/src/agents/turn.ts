@@ -1195,7 +1195,7 @@ function verifierSideEffects(effects: CliSideEffect[]): string {
 }
 
 async function verifyTerminalCompletion(args: {
-  persona: { name: string; model: string | null }
+  persona: { name: string; model: string | null; fastModel?: string | null }
   tenant: string | null
   agentId: string
   renderedContext: string
@@ -1204,7 +1204,7 @@ async function verifyTerminalCompletion(args: {
 }): Promise<CompletionVerification> {
   const client = await getLlmClient(args.tenant)
   // Completion verification is auxiliary judgment, not a real task — small model.
-  const model = enforceModelPolicy(compactionModel(), 'completion-verify')
+  const model = enforceModelPolicy(compactionModel(args.persona.model), 'completion-verify', args.persona.model)
   const instructions = `You are Cumora's turn-completion verifier. Decide whether agent "${args.persona.name}" may safely end this turn.
 
 Use semantic judgment, not keyword rules. Read the actual conversation and the actual side effects. A reaction can be a valid lightweight response only when the human did not ask for a deliverable, answer, artifact, image, file, external action, or status report that remains missing. If the human asked for work and the side effects only acknowledge it, completion is false.
@@ -1337,19 +1337,16 @@ function formatItemsForSummary(items: ResponseInputItem[]): string {
  *  so the agent reading it can immediately resume. */
 async function summarizeHistoryItems(
   itemsToDrop: ResponseInputItem[],
-  persona: { name: string; model: string | null },
+  persona: { name: string; model: string | null; fastModel?: string | null },
   tenant: string | null,
   agentId: string,
 ): Promise<string> {
   const flattened = formatItemsForSummary(itemsToDrop)
   if (flattened.length === 0) return '(no earlier work to summarize)'
   const client = await getLlmClient(tenant)
-  // Prefer OPENAI_COMPACTION_MODEL when configured — auto-compaction is
-  // a one-shot summarization pass and lets the operator route it to a
-  // cheaper model without affecting the agent's main reasoning quality.
-  // Falls back to the agent's own model so unset == "current behavior".
-  // Summarizing earlier tool work is auxiliary, not a real task — small model.
-  const model = enforceModelPolicy(compactionModel(), 'compaction')
+  // Summaries are auxiliary work. The Bot's selected model combination may
+  // provide a dedicated summary model; otherwise use the server summary model.
+  const model = enforceModelPolicy(compactionModel(persona.model), 'compaction', persona.model)
   const instructions = `You are summarizing earlier tool work that agent "${persona.name}" did during a single turn, so the agent can continue without seeing the raw history. Write a concise, factual "what I've done so far" note (≤ 800 words) that includes:
 
 - Which tools were called, and what each returned (paths, IDs, key strings, error messages — keep the SPECIFIC data, not the generalities)
@@ -1496,7 +1493,7 @@ function renderSteerBatchTruncated(
  *  context blow-up summarizing exists to prevent). */
 async function summarizeSteerBatch(
   batch: SteerItem[],
-  persona: { name: string; model: string | null },
+  persona: { name: string; model: string | null; fastModel?: string | null },
   tenant: string | null,
   agentId: string,
   draftAssistantText?: string | null,
@@ -1504,7 +1501,7 @@ async function summarizeSteerBatch(
   const flattened = batch.map((s) => `@${s.authorName} in ${s.conversationId}:\n${s.body}`).join('\n\n---\n\n')
   const client = await getLlmClient(tenant)
   // Digesting a mid-turn steer batch is auxiliary, not a real task — small model.
-  const model = enforceModelPolicy(compactionModel(), 'steer-summary')
+  const model = enforceModelPolicy(compactionModel(persona.model), 'steer-summary', persona.model)
   const draft = (draftAssistantText ?? '').trim()
   const draftBlock = draft
     ? `\n\nThe agent was ABOUT TO SEND this reply when the new messages arrived:\n---\n${draft}\n---\nFlag explicitly if any new message changes the answer they were about to give.`
@@ -2059,6 +2056,8 @@ export async function runAgentTurn(agentId: string, options: AgentTurnOptions = 
     const gate = await gateSyntheticWake({
       companyId: runCompanyId,
       personaName: persona.name,
+      personaModel: persona.model,
+      personaFastModel: persona.fastModel,
       kind: options.trigger as 'idle' | 'background_scan' | 'poll.updated',
       brief,
       signals,
@@ -2096,7 +2095,7 @@ export async function runAgentTurn(agentId: string, options: AgentTurnOptions = 
     kind: 'prompt.ready',
     title: 'System prompt ready',
     data: {
-      model: realTaskModel(persona.model),
+      model: enforceModelPolicy(realTaskModel(persona.model), 'agent-turn', persona.model),
       toolCount: TOOL_DEFS_RESPONSES.length,
       instructions: traceText(instructions),
     },
@@ -2494,7 +2493,7 @@ Mechanics:
     // AND the original user input alone is huge (e.g. a giant attachment
     // dump). In that case the next wake will start fresh, which IS the
     // ultimate compaction.
-    const modelInUse = realTaskModel(persona.model)
+    const modelInUse = enforceModelPolicy(realTaskModel(persona.model), 'agent-turn', persona.model)
     const compactThreshold = compactThresholdFor(modelInUse)
     const hardLimit = hardLimitFor(modelInUse)
     if (totalTokensThisTurn > compactThreshold) {
@@ -2636,7 +2635,7 @@ Mechanics:
         data: {
           hop: hop + 1,
           attempt: attempt + 1,
-          model: realTaskModel(persona.model),
+          model: enforceModelPolicy(realTaskModel(persona.model), 'agent-turn', persona.model),
           inputItems: inputForAttempt.length,
           historyItems: history.length,
           instructions: traceText(instructions),
@@ -2661,7 +2660,7 @@ Mechanics:
       // burned the most tokens" queryable AND gives a clean cross-purpose
       // breakdown for the same turn (agent-turn rows + the verify/compaction
       // rows already recorded above).
-      const hopModel = enforceModelPolicy(realTaskModel(persona.model), 'agent-turn')
+      const hopModel = enforceModelPolicy(realTaskModel(persona.model), 'agent-turn', persona.model)
       const hopT0 = Date.now()
       let hopRecorded = false
       const recordHop = (status: 'ok' | 'rate_limited' | 'timeout' | 'failed', usage: TokenUsage | null, error?: string) => {
@@ -2806,7 +2805,7 @@ Mechanics:
       title: toolCalls.length > 0 ? `Model requested ${toolCalls.length} tool call${toolCalls.length === 1 ? '' : 's'}` : 'Model completed with no tool calls',
       data: {
         hop: hop + 1,
-        model: realTaskModel(persona.model),
+        model: enforceModelPolicy(realTaskModel(persona.model), 'agent-turn', persona.model),
         responseId: streamState.responseId,
         status: streamState.responseStatus,
         outputText: traceText(Array.from(streamState.responseTextByPart.values()).join('\n')),
@@ -3657,7 +3656,7 @@ Mechanics:
       error: finalError,
       toolCallCount,
       tokenCount: totalTokensThisTurn,
-      model: realTaskModel(persona.model),
+      model: enforceModelPolicy(realTaskModel(persona.model), 'agent-turn', persona.model),
       usage: turnUsage,
     }).catch((err) => console.error(`[turn] ${agentId} failed to finish observability run`, err))
   }

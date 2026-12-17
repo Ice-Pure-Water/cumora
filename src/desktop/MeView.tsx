@@ -19,6 +19,7 @@ import { ENGINE_BIN, ENGINE_LABEL, RUNNABLE_ENGINES, RUNNABLE_ENGINE_IDS, engine
 import type { Computer, EngineId, EngineModelCatalog } from '@/types'
 import { engineModelChoices, catalogTrust } from '@/lib/engine-model-choices'
 import { ENGINE_UPDATE_TTL_SECONDS } from '../../shared/engine-update'
+import { getServerSetup } from '@/lib/server-setup'
 
 // The tab's identity is its `key`; the label is a message key resolved at
 // render. Before this they were the same string, which would have made
@@ -123,10 +124,86 @@ function ProfileTab() {
         </div>
       </Section>
 
+      <LocalServerSection />
+
       <CommunitySection />
 
       <AboutSection />
     </div>
+  )
+}
+
+function LocalServerSection() {
+  const t = useT()
+  const bridge = typeof window !== 'undefined' ? window.cumora?.server : undefined
+  const setup = getServerSetup()
+  const localServerOrigin = setup?.mode === 'local' ? setup.origin : null
+  const localSetup = localServerOrigin !== null
+  const [status, setStatus] = useState<Awaited<ReturnType<NonNullable<typeof bridge>['status']>> | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const refresh = useCallback(async () => {
+    if (!bridge) return
+    try { setStatus(await bridge.status(localServerOrigin ?? undefined)); setError(null) }
+    catch { setError(t('me.localServer.failed')) }
+  }, [bridge, localServerOrigin, t])
+
+  useEffect(() => { void refresh() }, [refresh])
+
+  if (!bridge || !localSetup) return null
+  const running = status?.mode === 'running'
+
+  async function toggleAutoStart(enabled: boolean) {
+    if (!bridge || busy) return
+    setBusy(true)
+    try {
+      const result = await bridge.setAutoStart(enabled)
+      if (!result.ok) setError(t('me.localServer.actionFailed', { code: result.code ?? 'unknown' }))
+      await refresh()
+    } catch {
+      setError(t('me.localServer.failed'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function action(kind: 'start' | 'stop' | 'restart') {
+    if (!bridge || busy) return
+    setBusy(true)
+    setError(null)
+    try {
+      const result = kind === 'stop' ? await bridge.stop() : kind === 'restart' ? await bridge.restart() : await bridge.startSaved(true)
+      if (!result.ok) setError(t('me.localServer.actionFailed', { code: result.code ?? 'unknown' }))
+      await refresh()
+    } catch {
+      setError(t('me.localServer.failed'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Section title={t('me.localServer.title')}>
+      <div className="bg-cloud rounded-[14px] p-5 flex flex-wrap items-center justify-between gap-4" style={{ border: '1px solid var(--ink-100)' }}>
+        <div className="min-w-0">
+          <div className="font-display text-[14px] text-ink-800">{t(running ? 'me.localServer.running' : 'me.localServer.stopped')}</div>
+          {status?.origin && <div className="font-display text-[11px] text-ink-400 mt-1">{status.origin}</div>}
+          {status?.configured && <label className="flex items-center gap-2 text-[11px] text-ink-400 mt-2 cursor-pointer">
+            <input type="checkbox" checked={status.autoStart ?? false} disabled={busy} onChange={(event) => void toggleAutoStart(event.target.checked)} />
+            {t('me.localServer.autoStart')}
+          </label>}
+          {error && <div className="text-[11px] text-red-600 mt-2" role="alert">{error}</div>}
+        </div>
+        <div className="flex items-center gap-2">
+          {!running && <button type="button" onClick={() => void action('start')} disabled={busy} className="h-8 px-3 rounded-[7px] bg-skype text-white text-[11px] disabled:opacity-50">{t('me.localServer.start')}</button>}
+          {running && status?.managed && <>
+            <button type="button" onClick={() => void action('restart')} disabled={busy} className="h-8 px-3 rounded-[7px] border border-ink-100 text-[11px] disabled:opacity-50">{t('me.localServer.restart')}</button>
+            <button type="button" onClick={() => void action('stop')} disabled={busy} className="h-8 px-3 rounded-[7px] border border-ink-100 text-[11px] text-coral-deep disabled:opacity-50">{t('me.localServer.stop')}</button>
+          </>}
+        </div>
+      </div>
+    </Section>
   )
 }
 
@@ -405,7 +482,7 @@ function UsageTab() {
       <Section title={t('me.sectionQuota')}>
         <div className="text-[13px] text-ink-500 leading-[1.55] mb-4 max-w-2xl font-display italic">
           {t('me.quotaIntro')}
-          {snapshot.groupName ? <> {t('me.quotaIntroPlan', { plan: snapshot.groupName })}</> : null}
+          {snapshot.groupName ? <> {t('me.quotaGroupLabel', { group: snapshot.groupName })}</> : null}
         </div>
         <div className="grid grid-cols-3 gap-3">
           {PERIOD_META.map((p) => (
@@ -836,13 +913,16 @@ function ComputersTab() {
   const t = useT()
   const companyId = useAuth((s) => s.activeCompanyId)
   const code = usePairingCodes((s) => s.companyId === companyId ? s.code : null)
-  // Onboarding and workspace settings share this code; only this tab's Add
+  // Add-computer and admin flows share this code; only this tab's Add
   // action should reveal a command here.
   const [showPairCommand, setShowPairCommand] = useState(false)
   const byId = useComputers((s) => s.byId)
   const loaded = useComputers((s) => s.loaded)
   const participants = useParticipants((s) => s.byId)
   const [busy, setBusy] = useState(false)
+  const [deployingLocal, setDeployingLocal] = useState(false)
+  const [localDeployError, setLocalDeployError] = useState<string | null>(null)
+  const computerBridge = typeof window !== 'undefined' ? window.cumora?.computer : undefined
   const [err, setErr] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
   // Engine for a NEWLY added computer's starter/assigned agents. Claude is the
@@ -981,20 +1061,39 @@ function ComputersTab() {
   async function addComputer() {
     const targetCompanyId = useAuth.getState().activeCompanyId
     if (!targetCompanyId) return
-    setErr(null); setBusy(true); setCopied(false); setShowPairCommand(false)
+    setErr(null); setLocalDeployError(null); setBusy(true); setCopied(false); setShowPairCommand(false)
+    setDeployingLocal(Boolean(computerBridge))
     try {
-      // Another screen may have left a code in the shared store. Always read
-      // the active code before revealing this tab's command.
+      const checked = computerBridge ? await computerBridge.doctor() : null
+      if (checked && !checked.ok) {
+        setLocalDeployError(t('me.computerAgentUnavailable'))
+        return
+      }
       const version = usePairingCodes.getState().beginRequest(targetCompanyId, true)
       const res = await api.requestPairingCode()
       usePairingCodes.getState().setCodeIfCurrent(targetCompanyId, version, res.code)
+      if (computerBridge && checked) {
+        const serverUrl = getServerOrigin() || getPairingServerOrigin() || location.origin
+        const connected = await computerBridge.connect({
+          pairingCode: res.code,
+          serverUrl,
+          engine: checked.engine ?? undefined,
+        })
+        if (!connected.ok) {
+          setLocalDeployError(t('me.computerConnectFailed'))
+          return
+        }
+        await useComputers.getState().refresh()
+        return
+      }
       const state = usePairingCodes.getState()
       if (state.companyId === targetCompanyId && state.requestVersion === version) {
         setShowPairCommand(true)
       }
     } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e))
-    } finally { setBusy(false) }
+      if (computerBridge) setLocalDeployError(t('me.computerConnectFailed'))
+      else setErr(e instanceof Error ? e.message : String(e))
+    } finally { setBusy(false); setDeployingLocal(false) }
   }
 
   async function remove(id: string, label: string) {
@@ -1109,6 +1208,7 @@ function ComputersTab() {
         {!loaded && <div className="text-[13px] text-ink-400">{t('common.loading')}</div>}
 
         {err && <div className="mb-3 text-[12px] text-coral-deep bg-coral-soft rounded-[8px] p-2">{err}</div>}
+        {localDeployError && <div className="mb-3 text-[12px] text-coral-deep bg-coral-soft rounded-[8px] p-2" role="alert">{localDeployError}</div>}
         {modeNotice && <div className="mb-3 text-[12px] text-skype-deep bg-sky2-50 rounded-[8px] p-2">{modeNotice}</div>}
 
         <div className="grid gap-3">
@@ -1593,7 +1693,7 @@ function ComputersTab() {
         ) : (
           <button type="button" onClick={addComputer} disabled={busy}
             className="mt-4 px-4 py-2 rounded-[10px] bg-skype text-white text-[13px] font-semibold disabled:opacity-50">
-            {busy ? t('me.computersGenerating') : t('me.addComputer')}
+            {busy ? t(deployingLocal ? 'me.computerConnecting' : 'me.computersGenerating') : t(computerBridge ? 'me.connectThisComputer' : 'me.addComputer')}
           </button>
         )}
       </Section>
