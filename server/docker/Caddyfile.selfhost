@@ -1,0 +1,4 @@
+{$CUMORA_PUBLIC_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy server:5181
+}

@@ -625,6 +625,10 @@ interface MeResponse {
 }
 
 export interface ServerCapabilities {
+  /** Self-hosted mode: one Server is the single shared membership/data scope. */
+  singleServerMode?: boolean
+  /** Display name of the current Server when singleServerMode is enabled. */
+  serverName?: string
   /** Whether the server can send outbound invitation / welcome emails.
    *  Driven by EMAIL_DOMAIN being set on the server. The invite modal
    *  hides the "Email this invite" checkbox when false. */
@@ -703,6 +707,7 @@ export type ApiInvitationPreviewStatus =
 
 export interface ApiInvitationPreview {
   status: ApiInvitationPreviewStatus
+  singleServerMode?: boolean
   invitation?: {
     role: string
     email: string | null

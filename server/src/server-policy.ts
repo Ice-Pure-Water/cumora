@@ -1,4 +1,5 @@
 import { pool } from './db/pool.js'
+import { env } from './env.js'
 
 const SETTING_KEY = 'cumora' + '.server_policy.v1'
 
@@ -26,6 +27,48 @@ export const DEFAULT_SERVER_POLICY: ServerPolicy = {
     humansPerCompany: null,
   },
   sub2apiGroupId: null,
+}
+
+/** Apply first-boot self-host defaults without overwriting stored admin choices. */
+export async function initializeSelfHostedServer(): Promise<void> {
+  if (!env.SELF_HOSTED) return
+  const client = await pool.connect()
+  try {
+    await client.query('BEGIN')
+    await client.query("SELECT pg_advisory_xact_lock(0, hashtext('cumora.selfhost.single-server'))")
+    const { rows: companies } = await client.query<{ id: string }>(
+      `SELECT id FROM companies WHERE id <> 'personal' ORDER BY created_at LIMIT 2 FOR UPDATE`,
+    )
+    if (companies.length > 1) {
+      throw new Error('CUMORA_SELF_HOSTED requires one Server scope; consolidate multiple companies before startup')
+    }
+    if (companies[0]) {
+      await client.query('UPDATE companies SET name = $1 WHERE id = $2', [env.SERVER_NAME, companies[0].id])
+    }
+    const seeded = await client.query(
+      `INSERT INTO app_settings (key, value, updated_at, updated_by)
+       VALUES ($1, '{"managedExecutionEnabled":false,"limits":{"companiesPerUser":null,"agentsPerCompany":null,"humansPerCompany":null},"sub2apiGroupId":null}'::jsonb, NOW(), 'selfhost-bootstrap')
+       ON CONFLICT (key) DO NOTHING`,
+      [SETTING_KEY],
+    )
+    const migrated = await client.query(
+      `UPDATE app_settings
+          SET value = jsonb_set(value, '{managedExecutionEnabled}', 'false'::jsonb),
+              updated_at = NOW(), updated_by = 'selfhost-bootstrap'
+        WHERE key = $1 AND updated_by = 'migration-0015'`,
+      [SETTING_KEY],
+    )
+    await client.query('COMMIT')
+    console.log(`[selfhost] single Server mode ready${companies[0] ? ` (${companies[0].id})` : ' (awaiting the first Owner)'}`)
+    if ((seeded.rowCount ?? 0) > 0 || (migrated.rowCount ?? 0) > 0) {
+      console.log('[selfhost] disabled managed execution for the initial Server policy')
+    }
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {})
+    throw error
+  } finally {
+    client.release()
+  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

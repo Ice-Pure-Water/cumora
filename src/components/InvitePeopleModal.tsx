@@ -24,12 +24,13 @@ interface Props {
   companyId: string
   companyName: string
   actorRole: string
+  singleServerMode?: boolean
   onClose: () => void
 }
 
 type Tab = 'link' | 'email'
 
-export function InvitePeopleModal({ companyId, companyName, actorRole, onClose }: Props) {
+export function InvitePeopleModal({ companyId, companyName, actorRole, singleServerMode = false, onClose }: Props) {
   const t = useT()
   const [tab, setTab] = useState<Tab>('link')
   const [list, setList] = useState<ApiInvitation[]>([])
@@ -119,10 +120,10 @@ export function InvitePeopleModal({ companyId, companyName, actorRole, onClose }
       >
         <div className="px-6 py-5 border-b border-ink-100 shrink-0">
           <h2 className="font-display font-medium text-[20px] tracking-tight">
-            {t('invite.title', { name: companyName })}
+            {t(singleServerMode ? 'server.inviteTitle' : 'invite.title', { name: companyName })}
           </h2>
           <div className="text-[12.5px] text-ink-500 italic font-display mt-0.5">
-            {t('invite.intro')}
+            {t(singleServerMode ? 'server.inviteIntro' : 'invite.intro')}
           </div>
         </div>
 

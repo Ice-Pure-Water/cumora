@@ -1,22 +1,21 @@
 /**
- * InviteAcceptScreen — the "you've been invited to <workspace>" landing
- * page. Renders when the URL carries an invite token via either:
+ * InviteAcceptScreen — the invite landing page. In self-hosted single-server
+ * mode the invitation joins a Server; in hosted mode it joins a workspace.
+ * Renders when the URL carries an invite token via either:
  *   • path:   /invite/<token>           (web)
  *   • hash:   #invite=<token>           (electron deep link)
  *   • query:  ?invite=<token>           (legacy fallback)
  *
  * Flow:
  *   1. On mount, parse the token from the URL and call previewInvitation —
- *      unauthenticated callers learn the workspace name + inviter so the
- *      page reads "Iris invited you to Sunfire" before they sign in.
+ *      unauthenticated callers learn the Server/workspace name + inviter before they sign in.
  *   2. If not signed in: show the email + password form (the same one
  *      AuthScreen uses). Registering through it with this invite token
  *      skips creating a personal workspace; once the session is stored the
  *      preview reloads and the invite auto-accepts.
- *   3. Once signed in, show a "Join <workspace>" CTA. On click, POST the
- *      accept endpoint, append the company to the local auth store, and
- *      switch to it — at which point the AuthedApp key changes and the
- *      whole shell remounts on the new tenant.
+ *   3. Once signed in, show a Server/workspace join CTA. On click, POST the
+ *      accept endpoint, append the internal tenant to the auth store, and
+ *      refresh the conversation shell for the newly joined Server/workspace.
  *
  * Edge cases the preview surface:
  *   • revoked / expired / consumed — terminal, show explainer.
@@ -203,7 +202,8 @@ export function InviteAcceptScreen({ token, onDone }: Props) {
   }, [tokenStr, preview, busy, accept, joinedCompany])
 
   const inv = preview?.invitation
-  const companyName = inv?.company.name ?? 'Cumora'
+  const singleServerMode = preview?.singleServerMode === true
+  const companyName = inv?.company.name ?? 'Cumora Server'
   const inviter = inv?.inviterName ?? 'Someone'
   const signedIn = !!tokenStr && !!tokenUserId
 
@@ -223,6 +223,7 @@ export function InviteAcceptScreen({ token, onDone }: Props) {
         {joinedCompany && (
           <JoinedSuccessBlock
             companyName={joinedCompany.name}
+            singleServerMode={singleServerMode}
             onContinueInBrowser={() => { setJoinedCompany(null); onDone() }}
           />
         )}
@@ -250,7 +251,7 @@ export function InviteAcceptScreen({ token, onDone }: Props) {
         {!joinedCompany && preview && preview.status === 'revoked' && (
           <ErrorBlock
             title={t('inviteAccept.revokedTitle')}
-            body={t('inviteAccept.revokedBody', { name: companyName })}
+            body={t(singleServerMode ? 'server.inviteRevokedBody' : 'inviteAccept.revokedBody', { name: companyName })}
             onDismiss={() => { clearPendingInvite(); onDone() }}
           />
         )}
@@ -258,7 +259,7 @@ export function InviteAcceptScreen({ token, onDone }: Props) {
         {!joinedCompany && preview && preview.status === 'expired' && (
           <ErrorBlock
             title={t('inviteAccept.expiredTitle')}
-            body={t('inviteAccept.expiredBody', { name: companyName })}
+            body={t(singleServerMode ? 'server.inviteExpiredBody' : 'inviteAccept.expiredBody', { name: companyName })}
             onDismiss={() => { clearPendingInvite(); onDone() }}
           />
         )}
@@ -266,7 +267,7 @@ export function InviteAcceptScreen({ token, onDone }: Props) {
         {!joinedCompany && preview && preview.status === 'consumed' && (
           <ErrorBlock
             title={t('inviteAccept.usedTitle')}
-            body={t('inviteAccept.usedBody', { name: companyName })}
+            body={t(singleServerMode ? 'server.inviteUsedBody' : 'inviteAccept.usedBody', { name: companyName })}
             onDismiss={() => { clearPendingInvite(); onDone() }}
           />
         )}
@@ -275,7 +276,7 @@ export function InviteAcceptScreen({ token, onDone }: Props) {
           <div className="flex flex-col items-center gap-4 text-center">
             <h1 className="font-display text-[20px] text-ink-900">{t('inviteAccept.wrongAccount')}</h1>
             <p className="text-[13px] text-ink-500 font-display italic leading-relaxed">
-              {t('inviteAccept.wrongAccountBody', {
+              {t(singleServerMode ? 'server.inviteWrongAccountBody' : 'inviteAccept.wrongAccountBody', {
                 company: companyName,
                 email: inv.email ?? '',
                 current: user?.email ?? '',
@@ -293,6 +294,7 @@ export function InviteAcceptScreen({ token, onDone }: Props) {
         {!joinedCompany && preview && preview.status === 'already_member' && (
           <AlreadyMemberBlock
             companyName={companyName}
+            singleServerMode={singleServerMode}
             onSwitchInBrowser={() => {
               if (inv) setActive(inv.company.id)
               clearPendingInvite()
@@ -305,7 +307,7 @@ export function InviteAcceptScreen({ token, onDone }: Props) {
           <div className="flex flex-col items-center gap-5 text-center w-full">
             <div className="space-y-1">
               <div className="text-[12.5px] text-ink-400 font-display italic">
-                {t('inviteAccept.invitedBy', { name: inviter })}
+                {singleServerMode ? t('server.invitedBy', { name: inviter }) : t('inviteAccept.invitedBy', { name: inviter })}
               </div>
               <h1 className="font-display text-[24px] tracking-tight text-ink-900">
                 {companyName}
@@ -331,7 +333,7 @@ export function InviteAcceptScreen({ token, onDone }: Props) {
                     background: 'var(--skype)',
                     boxShadow: '0 6px 16px -4px rgba(0, 168, 240, 0.5)',
                   }}
-                >{busy ? t('inviteAccept.joinBusy') : t('inviteAccept.joinAs', { company: companyName, role: inv.role })}</button>
+                >{busy ? t(singleServerMode ? 'server.joinBusy' : 'inviteAccept.joinBusy') : t(singleServerMode ? 'server.joinAs' : 'inviteAccept.joinAs', { company: companyName, role: inv.role })}</button>
                 <button
                   type="button"
                   onClick={() => { clearPendingInvite(); onDone() }}
@@ -363,8 +365,9 @@ function tryOpenDesktopApp() {
 /** Success state shown after a successful accept in the WEB build. Offers
  *  "Open in Cumora app" (best-effort cumora:// deep link) and a download
  *  CTA, with "continue in browser" as the soft fallback. */
-function JoinedSuccessBlock({ companyName, onContinueInBrowser }: {
+function JoinedSuccessBlock({ companyName, singleServerMode, onContinueInBrowser }: {
   companyName: string
+  singleServerMode: boolean
   onContinueInBrowser: () => void
 }) {
   const t = useT()
@@ -381,7 +384,7 @@ function JoinedSuccessBlock({ companyName, onContinueInBrowser }: {
       </div>
       <div className="space-y-1">
         <h1 className="font-display text-[22px] tracking-tight text-ink-900">
-          {t('inviteAccept.welcomeTo', { name: companyName })}
+          {t(singleServerMode ? 'server.welcomeTo' : 'inviteAccept.welcomeTo', { name: companyName })}
         </h1>
         <p className="text-[12.5px] text-ink-500 font-display italic">
           {t('inviteAccept.welcomeBody')}
@@ -416,16 +419,17 @@ function JoinedSuccessBlock({ companyName, onContinueInBrowser }: {
  *  invite link on a new device / fresh browser" — so we lead with
  *  "Open in desktop" + "Download" to cover the install case, and keep
  *  the "switch in browser" path as a soft tertiary. */
-function AlreadyMemberBlock({ companyName, onSwitchInBrowser }: {
+function AlreadyMemberBlock({ companyName, singleServerMode, onSwitchInBrowser }: {
   companyName: string
+  singleServerMode: boolean
   onSwitchInBrowser: () => void
 }) {
   const t = useT()
   return (
     <div className="flex flex-col items-center gap-5 text-center w-full">
-      <h1 className="font-display text-[20px] text-ink-900">{t('inviteAccept.alreadyIn', { name: companyName })}</h1>
+      <h1 className="font-display text-[20px] text-ink-900">{t(singleServerMode ? 'server.alreadyIn' : 'inviteAccept.alreadyIn', { name: companyName })}</h1>
       <p className="text-[12.5px] text-ink-500 font-display italic -mt-2">
-        {t('inviteAccept.alreadyInBody')}
+        {t(singleServerMode ? 'server.alreadyInBody' : 'inviteAccept.alreadyInBody')}
       </p>
       <div className="w-full flex flex-col gap-2.5">
         <button

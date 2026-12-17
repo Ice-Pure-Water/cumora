@@ -19,6 +19,9 @@ import { WorkspaceSettingsModal } from './WorkspaceSettingsModal'
 export function CompanySwitcher() {
   const t = useT()
   const companies = useAuth((s) => s.companies)
+  const serverCapabilities = useAuth((s) => s.serverCapabilities)
+  const singleServerMode = serverCapabilities?.singleServerMode === true
+  const serverName = serverCapabilities?.serverName || 'Cumora Server'
   const activeId = useAuth((s) => s.activeCompanyId)
   const setActive = useAuth((s) => s.setActiveCompany)
   const addCompany = useAuth((s) => s.addCompany)
@@ -67,6 +70,44 @@ export function CompanySwitcher() {
     } finally {
       setBusy(false)
     }
+  }
+
+  if (singleServerMode) {
+    const canManageServer = active?.role === 'owner' || active?.role === 'admin'
+    return (
+      <div className="relative" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+        {canManageServer ? (
+          <button
+            type="button"
+            onClick={() => setOpen((value) => !value)}
+            className="flex items-center gap-1.5 px-2 py-1 rounded-md text-[12px] font-medium text-ink-700 hover:bg-cloud transition"
+            style={{ border: '1px solid var(--ink-100)', background: 'var(--paper)' }}
+          >
+            <span className="w-4 h-4 rounded grid place-items-center text-[10px] font-bold text-white" style={{ background: 'var(--skype)' }}>S</span>
+            <span className="max-w-[160px] truncate">{serverName}</span>
+            <span className="text-ink-300 text-[10px] leading-none">▾</span>
+          </button>
+        ) : (
+          <div className="flex items-center gap-1.5 px-2 py-1 text-[12px] font-medium text-ink-700">
+            <span className="w-4 h-4 rounded grid place-items-center text-[10px] font-bold text-white" style={{ background: 'var(--skype)' }}>S</span>
+            <span className="max-w-[160px] truncate">{serverName}</span>
+          </div>
+        )}
+        {open && canManageServer && (
+          <div ref={popRef} className="absolute top-full mt-1 right-0 min-w-[220px] rounded-[10px] py-1.5 z-50" style={{ background: 'var(--paper)', border: '1px solid var(--ink-100)', boxShadow: '0 12px 32px -8px rgba(10, 30, 60, 0.18), 0 4px 8px -2px rgba(10, 30, 60, 0.08)' }}>
+            <div className="px-3 py-1 text-[10.5px] uppercase tracking-wide text-ink-300 font-display">{t('server.menuTitle')}</div>
+            <button type="button" onClick={() => { setSettingsOpen(true); setOpen(false) }} className="w-full px-3 py-1.5 text-left text-[12px] text-ink-700 hover:bg-cloud">{t('server.membersAction')}</button>
+            <button type="button" onClick={() => { setInviteOpen(true); setOpen(false) }} className="w-full px-3 py-1.5 text-left text-[12px] text-ink-700 hover:bg-cloud">{t('server.inviteAction')}</button>
+          </div>
+        )}
+        {inviteOpen && active && (
+          <InvitePeopleModal companyId={active.id} companyName={serverName} actorRole={active.role} singleServerMode onClose={() => setInviteOpen(false)} />
+        )}
+        {settingsOpen && active && (
+          <WorkspaceSettingsModal company={active} companyCount={1} singleServerMode onInvite={() => { setSettingsOpen(false); setInviteOpen(true) }} onClose={() => setSettingsOpen(false)} />
+        )}
+      </div>
+    )
   }
 
   return (

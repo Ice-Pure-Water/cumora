@@ -62,6 +62,7 @@ server/uploads/
 .env
 .env.local
 .env.*.local
+.env.selfhost
 *.tsbuildinfo
 
 # tsc emissions of vite.config.ts (build artifacts)

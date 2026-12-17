@@ -36,6 +36,7 @@ import { startShippingMaintenance } from './shipping-maintenance.js'
 import { startRealtimeOutboxWorker, stopRealtimeOutboxWorker } from './realtime-outbox.js'
 import { startWorkspaceCleanupWorker, stopWorkspaceCleanupWorker } from './workspace-cleanup.js'
 import { initializeModelSettings, serverModelDefaults } from './model-config.js'
+import { initializeSelfHostedServer } from './server-policy.js'
 import { serverListenOptions } from './server-config.js'
 
 const BOOT_BACKFILL_LOCK_KEY = 7_643_178_926_532n
@@ -64,6 +65,7 @@ async function runBootBackfill(): Promise<void> {
 
 async function main() {
   const schemaVersion = await verifySchemaWithBootRetry()
+  await initializeSelfHostedServer()
   await initializeModelSettings()
   console.log(`[boot] schema version ${schemaVersion} is compatible`)
 

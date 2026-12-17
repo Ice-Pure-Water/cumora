@@ -8,6 +8,9 @@ export function NoWorkspaceScreen() {
   const t = useT()
   const setMe = useAuth((s) => s.setMe)
   const setServerCapabilities = useAuth((s) => s.setServerCapabilities)
+  const clearAuth = useAuth((s) => s.clear)
+  const singleServerMode = useAuth((s) => s.serverCapabilities?.singleServerMode === true)
+  const serverName = useAuth((s) => s.serverCapabilities?.serverName || 'Cumora Server')
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -26,6 +29,24 @@ export function NoWorkspaceScreen() {
     } finally {
       setBusy(false)
     }
+  }
+
+  if (singleServerMode) {
+    return (
+      <div className="fixed inset-0 grid place-items-center bg-cloud px-5">
+        <WindowDragStrip />
+        <div className="w-full max-w-[420px] rounded-[18px] border border-ink-100 bg-paper px-7 py-8 text-center shadow-xl">
+          <div className="mx-auto w-12 h-12 rounded-[13px] grid place-items-center bg-sky2-50 text-skype text-[18px] font-bold">S</div>
+          <h1 className="mt-4 text-[19px] font-semibold text-ink-900">{t('server.notMemberTitle', { name: serverName })}</h1>
+          <p className="mt-1.5 text-[12.5px] leading-relaxed text-ink-500">{t('server.notMemberHelp')}</p>
+          <button
+            type="button"
+            onClick={async () => { await api.authLogout().catch(() => {}); clearAuth() }}
+            className="mt-5 w-full h-10 rounded-[9px] bg-skype text-white text-[12.5px] font-semibold"
+          >{t('server.signOut')}</button>
+        </div>
+      </div>
+    )
   }
 
   return (

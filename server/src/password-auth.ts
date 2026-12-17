@@ -16,6 +16,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto'
 import { pool } from './db/pool.js'
+import { env } from './env.js'
 import { audit, createSession, gravatarUrlForEmail } from './auth.js'
 import {
   hashPassword,
@@ -124,11 +125,11 @@ async function assertSignupAllowed(hasValidInvite: boolean): Promise<void> {
 /** True when `inviteToken` names a live invitation that may be redeemed by
  *  `email` (shareable links have no email lock; email-locked invites must
  *  match case-insensitively). */
-async function hasValidInviteFor(inviteToken: unknown, email: string): Promise<boolean> {
-  if (typeof inviteToken !== 'string' || inviteToken.length < 8) return false
+async function validInviteCompanyFor(inviteToken: unknown, email: string): Promise<string | null> {
+  if (typeof inviteToken !== 'string' || inviteToken.length < 8) return null
   const tokenHash = createHash('sha256').update(inviteToken).digest('base64url')
-  const { rows } = await pool.query<{ email: string | null }>(
-    `SELECT email FROM company_invitations
+  const { rows } = await pool.query<{ email: string | null; company_id: string }>(
+    `SELECT email, company_id FROM company_invitations
       WHERE token_hash = $1
         AND revoked_at IS NULL
         AND expires_at > NOW()
@@ -136,12 +137,12 @@ async function hasValidInviteFor(inviteToken: unknown, email: string): Promise<b
       LIMIT 1`,
     [tokenHash],
   )
-  if (!rows[0]) return false
-  if (!rows[0].email) return true
-  return rows[0].email.toLowerCase() === email
+  if (!rows[0]) return null
+  if (rows[0].email && rows[0].email.toLowerCase() !== email) return null
+  return rows[0].company_id
 }
 
-/** Create a brand-new password account, personal workspace, and session. */
+/** Create an account and session; self-hosted mode bootstraps/joins one Server, while hosted mode retains personal workspaces. */
 export async function registerWithPassword(args: {
   email: unknown
   password: unknown
@@ -157,8 +158,12 @@ export async function registerWithPassword(args: {
   const password = args.password as string
   const displayName = sanitizeDisplayName(args.displayName, email)
 
-  const validInvite = await hasValidInviteFor(args.inviteToken, email)
-  await assertSignupAllowed(validInvite)
+  const inviteCompanyId = await validInviteCompanyFor(args.inviteToken, email)
+  const validInvite = inviteCompanyId !== null
+  const isAdmin = isAllowlistedAdmin(email)
+  // The configured Server Owner must be able to bootstrap even when public
+  // signups are paused. All later self-hosted registrations still need invites.
+  await assertSignupAllowed(validInvite || (env.SELF_HOSTED && isAdmin))
 
   const existing = await pool.query(`SELECT 1 FROM users WHERE LOWER(email) = $1 LIMIT 1`, [email])
   if (existing.rows[0]) {
@@ -167,16 +172,38 @@ export async function registerWithPassword(args: {
 
   const passwordHash = await hashPassword(password)
   const userId = `u-${randomUUID().slice(0, 12)}`
-  // Invited users are here to join someone else's workspace — auto-creating
-  // a personal one would leave a stray "Their Name's workspace" behind.
-  const companyId = validInvite ? null : `co-${randomUUID().slice(0, 10)}`
   const avatar = gravatarUrlForEmail(email)
-  const isAdmin = isAllowlistedAdmin(email)
+  let companyId: string | null = null
+  let createServer = false
 
   const client = await pool.connect()
   try {
     await client.query('BEGIN')
     try {
+      if (env.SELF_HOSTED) {
+        // Serialize first-owner signup so concurrent requests cannot create
+        // two root scopes for a single-server deployment.
+        await client.query("SELECT pg_advisory_xact_lock(0, hashtext('cumora.selfhost.server-owner'))")
+        const { rows: serverCompanies } = await client.query<{ id: string }>(
+          `SELECT id FROM companies WHERE id <> 'personal' ORDER BY created_at LIMIT 2`,
+        )
+        if (serverCompanies.length > 1) {
+          throw new PasswordAuthError(409, 'this Server contains multiple workspaces; consolidate them before using single-server mode')
+        }
+        if (serverCompanies[0]) {
+          if (inviteCompanyId !== serverCompanies[0].id) {
+            throw new PasswordAuthError(403, 'a Server invitation is required to join')
+          }
+        } else {
+          if (inviteCompanyId) throw new PasswordAuthError(410, 'the invited Server is no longer available')
+          if (!isAdmin) throw new PasswordAuthError(403, 'the first Server Owner must use an email in CUMORA_ADMIN_EMAILS')
+          companyId = 'server'
+          createServer = true
+        }
+      } else {
+        companyId = inviteCompanyId ? null : `co-${randomUUID().slice(0, 10)}`
+      }
+
       await client.query(
         `INSERT INTO users (id, email, display_name, password_hash, email_verified_at, is_admin, avatar_url)
            VALUES ($1, $2, $3, $4, NOW(), $5, $6)`,
@@ -189,12 +216,19 @@ export async function registerWithPassword(args: {
       throw e
     }
     if (companyId) {
-      await insertPersonalWorkspace(client, {
-        companyId,
-        name: `${displayName}'s workspace`,
-        ownerUserId: userId,
-        email,
-      })
+      if (createServer) {
+        await client.query(
+          `INSERT INTO companies (id, name, slug, owner_user_id) VALUES ($1, $2, 'server', $3)`,
+          [companyId, env.SERVER_NAME, userId],
+        )
+      } else {
+        await insertPersonalWorkspace(client, {
+          companyId,
+          name: `${displayName}'s workspace`,
+          ownerUserId: userId,
+          email,
+        })
+      }
       await client.query(
         `INSERT INTO company_members (company_id, user_id, role) VALUES ($1, $2, 'owner')`,
         [companyId, userId],

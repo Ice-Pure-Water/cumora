@@ -25,6 +25,11 @@ export const env = {
   PORT: Number(process.env.PORT ?? 5181),
   HOST: process.env.HOST ?? '',
   NODE_ENV: process.env.NODE_ENV ?? 'development',
+  /** Single-server product mode used by self-hosted distributions. */
+  SELF_HOSTED: /^(1|true|yes|on)$/i.test(process.env.CUMORA_SELF_HOSTED ?? ''),
+  SERVER_NAME: (process.env.CUMORA_SERVER_NAME ?? 'Cumora Server').trim().slice(0, 80) || 'Cumora Server',
+  /** Disable the optional npm check used only to display a newer Computer daemon version. */
+  DISABLE_DAEMON_VERSION_CHECK: /^(1|true|yes|on)$/i.test(process.env.CUMORA_DISABLE_DAEMON_VERSION_CHECK ?? ''),
   DATABASE_URL: required('DATABASE_URL', `postgres://${process.env.USER ?? 'postgres'}@localhost:5432/cumora`),
   REDIS_URL: required('REDIS_URL', 'redis://localhost:6379'),
   // Model providers, credentials and model defaults are configured in the

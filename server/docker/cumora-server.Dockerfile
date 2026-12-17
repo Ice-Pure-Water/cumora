@@ -94,6 +94,9 @@ COPY --from=kubectl-build /out-kubectl /usr/local/bin/kubectl
 
 WORKDIR /app
 
+# The server only needs write access to its configured upload volume.
+RUN mkdir -p /data/uploads && chown node:node /data/uploads
+
 # Copy node_modules from the deps stage first (rare changes → good
 # caching), then the source on top (changes every commit).
 COPY --from=deps /app/node_modules ./node_modules
@@ -109,6 +112,10 @@ COPY bin ./bin
 COPY --from=spa-build /app/dist ./dist
 
 ENV NODE_ENV=production
+
+# Server and migration code do not need root. Named upload volumes inherit
+# /data/uploads ownership on first mount.
+USER node
 
 # tini for PID-1 reaping. Default command runs the server; the
 # dedicated pre-deploy Job overrides it with `npm run migrate`.

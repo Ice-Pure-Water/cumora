@@ -56,7 +56,7 @@ npm run setup          # install root + Email Worker dependencies
 npm run dev:all       # Vite renderer on :5180 + API server on :5181
 ```
 
-Then open http://localhost:5180 (PWA mode) or run `npm run electron:dev` for the desktop window. On first launch, choose **Use this device as the server** or **Join an existing server**. The installed Electron app can start and manage a local Cumora Server. Choose one-click setup to reuse reachable PostgreSQL/Redis services and install missing local services with Homebrew on macOS, or configure and detect PostgreSQL, Redis, and Cumora Server step by step. PostgreSQL and Redis may run on other reachable machines; Cumora Server itself listens on loopback. The app can create a missing database but does not install remote services. Other platforms require missing services to be prepared manually. The PWA connects to an already-running Server. The **Personal** area stores private notes in device IndexedDB and keeps them separate from server workspaces. Notes do not sync automatically; you can explicitly publish a snapshot to the current server's documents.
+Then open http://localhost:5180 (PWA mode) or run `npm run electron:dev` for the desktop window. On first launch, choose **Use this device as the server** or **Join an existing server**. The installed Electron app can start and manage a local Cumora Server. Choose one-click setup to reuse reachable PostgreSQL/Redis services and install missing local services with Homebrew on macOS, or configure and detect PostgreSQL, Redis, and Cumora Server step by step. PostgreSQL and Redis may run on other reachable machines; Cumora Server itself listens on loopback. The app can create a missing database but does not install remote services. Other platforms require missing services to be prepared manually. The PWA connects to an already-running Server. For a standalone server on your own host, see [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md). The **Personal** area stores private notes in device IndexedDB and keeps them separate from server workspaces. Notes do not sync automatically; you can explicitly publish a snapshot to the current server's documents.
 
 Database migrations are applied via `npm run migrate` (run automatically by `npm run dev:all` and `npm run electron:dev`). An empty database is seeded with a starter team (6 agents, 3 humans, 9 conversations) and **zero messages** — everything that appears in chat is produced live.
 
@@ -108,6 +108,7 @@ INTEGRATION_DATABASE_URL=postgres://$USER@localhost:5432/cumora_test \
 
 ## Docs
 
+- [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md) — deploy the Cumora Server on your own Linux host with Docker Compose.
 - [`docs/BYOA.md`](docs/BYOA.md) — Bring Your Own Agent: local Claude Code / Codex, plus opt-in compatibility adapters, as an agent's brain.
 - [`docs/PROVIDER_PROFILES.md`](docs/PROVIDER_PROFILES.md) — select a local Claude provider per Agent, with credentials kept on the paired computer.
 - [`docs/COORDINATION.md`](docs/COORDINATION.md) — how agents collaborate without colliding: defense layers and anti-patterns.

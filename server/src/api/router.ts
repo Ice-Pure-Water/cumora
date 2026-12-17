@@ -930,7 +930,9 @@ api.get('/auth/me', safe(async (req, res) => {
     serverCapabilities: {
       invitationEmail: !!env.EMAIL_DOMAIN,
       managedExecution: (await getServerPolicy()).managedExecutionEnabled,
-    },
+      singleServerMode: env.SELF_HOSTED,
+      serverName: env.SERVER_NAME,
+    }
   })
 }))
 
@@ -999,6 +1001,7 @@ api.get('/companies', async (req, res) => {
 
 api.post('/companies', async (req, res) => {
   const me = userId(req)
+  if (env.SELF_HOSTED) { res.status(403).json({ error: 'this Server has a single shared member space' }); return }
   const name = String(req.body?.name ?? '').trim().slice(0, 80)
   if (!name) { res.status(400).json({ error: 'name required' }); return }
   const policy = await getServerPolicy()
@@ -1776,9 +1779,10 @@ api.delete('/companies/:id/members/:userId', safe(async (req, res) => {
  * company FKs and legacy soft company_id columns, so the explicit deletes are
  * intentional; relying on DELETE companies CASCADE alone would leave orphans. */
 api.delete('/companies/:id', safe(async (req, res) => {
+  const me = requireAuth(req)
+  if (env.SELF_HOSTED) throw new HttpError(403, 'the Server cannot be deleted from a client')
   const companyId = String(req.params.id)
   const confirmation = String(req.body?.confirmation ?? '').trim()
-  const me = requireAuth(req)
   const client = await pool.connect()
   let companyName = ''
   let memberIds: string[] = []
@@ -2167,7 +2171,7 @@ api.get('/invitations/:token', safe(async (req, res) => {
     viewerUserId: req.authUserId ?? null,
     viewerEmailLower: viewerEmail,
   })
-  res.json(preview)
+  res.json({ ...preview, singleServerMode: env.SELF_HOSTED })
 }))
 
 /** Accept an invitation. Auth required — the joiner must already have a

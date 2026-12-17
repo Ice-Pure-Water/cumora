@@ -7,11 +7,12 @@ import { usePairingCodes } from '@/stores/pairing-codes'
 interface Props {
   company: AuthCompany
   companyCount: number
+  singleServerMode?: boolean
   onInvite: () => void
   onClose: () => void
 }
 
-export function WorkspaceSettingsModal({ company, companyCount, onInvite, onClose }: Props) {
+export function WorkspaceSettingsModal({ company, companyCount, singleServerMode = false, onInvite, onClose }: Props) {
   const t = useT()
   const meId = useAuth((s) => s.user?.id)
   const removeCompany = useAuth((s) => s.removeCompany)
@@ -71,7 +72,7 @@ export function WorkspaceSettingsModal({ company, companyCount, onInvite, onClos
 
   const showCurrentPairingCode = async () => {
     if (useAuth.getState().activeCompanyId !== company.id) {
-      setPairingError(t('workspace.pairingCodeWrongWorkspace'))
+      setPairingError(t(singleServerMode ? 'server.pairingCodeWrongServer' : 'workspace.pairingCodeWrongWorkspace'))
       return
     }
     setPairingError(null); setPairingBusy(true); setPairingCodeRevealed(false)
@@ -88,9 +89,9 @@ export function WorkspaceSettingsModal({ company, companyCount, onInvite, onClos
   }
 
   const rotatePairingCode = async () => {
-    if (!window.confirm(t('workspace.rotatePairingCodeConfirm'))) return
+    if (!window.confirm(t(singleServerMode ? 'server.rotatePairingCodeConfirm' : 'workspace.rotatePairingCodeConfirm'))) return
     if (useAuth.getState().activeCompanyId !== company.id) {
-      setPairingError(t('workspace.pairingCodeWrongWorkspace'))
+      setPairingError(t(singleServerMode ? 'server.pairingCodeWrongServer' : 'workspace.pairingCodeWrongWorkspace'))
       return
     }
     setPairingError(null); setPairingBusy(true); setPairingCodeRevealed(false)
@@ -123,7 +124,7 @@ export function WorkspaceSettingsModal({ company, companyCount, onInvite, onClos
   }
 
   const removeMember = async (member: ApiWorkspaceMember) => {
-    if (!window.confirm(t('workspace.removeConfirm', { name: member.name }))) return
+    if (!window.confirm(t(singleServerMode ? 'server.removeConfirm' : 'workspace.removeConfirm', { name: member.name }))) return
     setBusyMemberId(member.id); setError(null)
     try {
       await api.removeWorkspaceMember(company.id, member.id)
@@ -150,7 +151,7 @@ export function WorkspaceSettingsModal({ company, companyCount, onInvite, onClos
   }
 
   return (
-    <div className="fixed inset-0 z-[120] grid place-items-center p-4" role="dialog" aria-modal="true" aria-label={t('workspace.settingsTitle')}>
+    <div className="fixed inset-0 z-[120] grid place-items-center p-4" role="dialog" aria-modal="true" aria-label={t(singleServerMode ? 'server.settingsTitle' : 'workspace.settingsTitle')}>
       <button
         type="button"
         className="absolute inset-0 bg-ink-900/35"
@@ -161,7 +162,7 @@ export function WorkspaceSettingsModal({ company, companyCount, onInvite, onClos
       <div className="relative w-full max-w-[620px] max-h-[86vh] overflow-y-auto rounded-[16px] bg-paper shadow-2xl border border-ink-100">
         <div className="sticky top-0 z-10 flex items-start justify-between gap-4 px-5 py-4 bg-paper border-b border-ink-100">
           <div className="min-w-0">
-            <h2 className="text-[17px] font-semibold text-ink-900">{t('workspace.settingsTitle')}</h2>
+            <h2 className="text-[17px] font-semibold text-ink-900">{t(singleServerMode ? 'server.settingsTitle' : 'workspace.settingsTitle')}</h2>
             <div className="mt-0.5 text-[12px] text-ink-400 truncate">{company.name}</div>
           </div>
           <button
@@ -175,11 +176,11 @@ export function WorkspaceSettingsModal({ company, companyCount, onInvite, onClos
         <section className="px-5 py-4">
           <div className="flex items-center justify-between gap-3 mb-3">
             <div>
-              <h3 className="text-[13px] font-semibold text-ink-800">{t('workspace.membersTitle')}</h3>
-              <p className="text-[11.5px] text-ink-400 mt-0.5">{t('workspace.membersHelp')}</p>
+              <h3 className="text-[13px] font-semibold text-ink-800">{t(singleServerMode ? 'server.membersTitle' : 'workspace.membersTitle')}</h3>
+              <p className="text-[11.5px] text-ink-400 mt-0.5">{t(singleServerMode ? 'server.membersHelp' : 'workspace.membersHelp')}</p>
             </div>
             <button type="button" onClick={onInvite} className="px-3 py-1.5 rounded-[8px] text-[12px] font-semibold text-white bg-skype hover:opacity-90">
-              {t('workspace.inviteBtn')}
+              {t(singleServerMode ? 'server.inviteAction' : 'workspace.inviteBtn')}
             </button>
           </div>
 
@@ -219,7 +220,7 @@ export function WorkspaceSettingsModal({ company, companyCount, onInvite, onClos
                       </select>
                     ) : (
                       <span className="px-2 text-[10.5px] uppercase tracking-wide font-semibold text-ink-400">
-                        {member.role === 'owner' ? t('workspace.roleOwner') : member.role === 'admin' ? t('workspace.roleAdmin') : t('workspace.roleMember')}
+                        {member.role === 'owner' ? t(singleServerMode ? 'server.roleOwner' : 'workspace.roleOwner') : member.role === 'admin' ? t('workspace.roleAdmin') : t('workspace.roleMember')}
                       </span>
                     )}
                     {canRemove && (
@@ -241,8 +242,8 @@ export function WorkspaceSettingsModal({ company, companyCount, onInvite, onClos
           <section className="mx-5 mb-4 rounded-[12px] border border-ink-100 bg-cloud p-4">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h3 className="text-[13px] font-semibold text-ink-800">{t('workspace.pairingCodeTitle')}</h3>
-                <p className="mt-1 text-[11.5px] leading-relaxed text-ink-500">{t('workspace.pairingCodeHelp')}</p>
+                <h3 className="text-[13px] font-semibold text-ink-800">{t(singleServerMode ? 'server.pairingCodeTitle' : 'workspace.pairingCodeTitle')}</h3>
+                <p className="mt-1 text-[11.5px] leading-relaxed text-ink-500">{t(singleServerMode ? 'server.pairingCodeHelp' : 'workspace.pairingCodeHelp')}</p>
               </div>
             </div>
             <div className="mt-3 flex flex-wrap gap-2">
@@ -258,7 +259,7 @@ export function WorkspaceSettingsModal({ company, companyCount, onInvite, onClos
             {pairingError && <div className="mt-2 text-[11.5px] text-coral-deep">{pairingError}</div>}
             {pairingCodeRevealed && pairingCode && (
               <div className="mt-3 rounded-[9px] bg-paper border border-ink-100 p-3">
-                <div className="text-[10.5px] font-semibold text-ink-500">{t('workspace.currentPairingCode')}</div>
+                <div className="text-[10.5px] font-semibold text-ink-500">{t(singleServerMode ? 'server.currentPairingCode' : 'workspace.currentPairingCode')}</div>
                 <code className="mt-1 block break-all select-all text-[12px] text-ink-800">{pairingCode}</code>
                 <p className="mt-2 text-[11px] leading-relaxed text-ink-500">{t('workspace.pairingCodeUseFlow')}</p>
               </div>
@@ -266,7 +267,7 @@ export function WorkspaceSettingsModal({ company, companyCount, onInvite, onClos
           </section>
         )}
 
-        {company.role === 'owner' && (
+        {!singleServerMode && company.role === 'owner' && (
           <section className="m-5 mt-1 rounded-[12px] border border-coral/35 bg-coral-soft/15 p-4">
             <h3 className="text-[13px] font-semibold text-coral-deep">{t('workspace.dangerTitle')}</h3>
             <p className="mt-1 text-[11.5px] leading-relaxed text-ink-500">

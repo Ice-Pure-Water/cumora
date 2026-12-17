@@ -18,6 +18,7 @@ import { type ProviderProfileMetadata, isProviderProfileId, sanitizeProviderProf
 import { InvalidModelIdError, modelIdOrNull, parseModelId } from './model-id.js'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { pool } from '../../db/pool.js'
+import { env } from '../../env.js'
 import { audit } from '../../auth.js'
 import { CH_STATUS } from '../../redis.js'
 import { enqueueBroadcast, nudgeRealtimeOutbox } from '../../realtime-outbox.js'
@@ -341,6 +342,7 @@ function versionGt(a: string, b: string): boolean {
 let latestCache: { version: string | null; at: number } = { version: null, at: 0 }
 const LATEST_TTL_MS = 60 * 60 * 1000
 async function getLatestDaemonVersion(): Promise<string | null> {
+  if (env.DISABLE_DAEMON_VERSION_CHECK) return null
   const now = Date.now()
   if (latestCache.version && now - latestCache.at < LATEST_TTL_MS) return latestCache.version
   try {
