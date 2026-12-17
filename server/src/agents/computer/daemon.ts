@@ -1443,7 +1443,7 @@ var path = require('path')
 var readline = require('readline')
 var shim = path.join(__dirname, 'cumora')
 var childEnv = {}
-;['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'TMP', 'TEMP', 'LANG', 'LANGUAGE', 'TERM', 'NO_COLOR', 'SYSTEMROOT', 'COMSPEC', 'PATHEXT', 'WINDIR', 'CUMORA_AGENT_IPC_DIR', 'CUMORA_AGENT_ID'].forEach(function (name) {
+;['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'TMP', 'TEMP', 'LANG', 'LANGUAGE', 'TERM', 'NO_COLOR', 'SYSTEMROOT', 'COMSPEC', 'PATHEXT', 'WINDIR', 'CUMORA_AGENT_IPC_DIR', 'CUMORA_AGENT_ID', 'ELECTRON_RUN_AS_NODE'].forEach(function (name) {
   if (process.env[name] !== undefined) childEnv[name] = process.env[name]
 })
 function send(id, result, error) {

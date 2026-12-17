@@ -248,6 +248,7 @@ test('Claude secure mode is fail-closed and strips tool credentials', { skip: IS
   }
   assert.equal(mcpConfig.mcpServers?.cumora?.command, process.execPath)
   assert.deepEqual(mcpConfig.mcpServers?.cumora?.args, [mcpShim])
+  assert.equal(mcpConfig.mcpServers?.cumora?.env?.ELECTRON_RUN_AS_NODE, '1')
   const settingsIndex = captured.argv?.indexOf('--settings') ?? -1
   assert.ok(settingsIndex >= 0)
   const settingsText = captured.argv?.[settingsIndex + 1] ?? '{}'
@@ -721,6 +722,7 @@ test('Codex one-shot paths send prompts through stdin', async () => {
       && arg.includes(`command=${JSON.stringify(process.execPath)}`)
       && arg.includes(`args=[${JSON.stringify(mcpShim)}]`)
       && arg.includes(`CUMORA_AGENT_IPC_DIR=${JSON.stringify(join(root, 'private-ipc'))}`)
+      && arg.includes('ELECTRON_RUN_AS_NODE="1"')
       && arg.includes('enabled_tools=["cli"]')
       && arg.includes('required=true'),
   ))

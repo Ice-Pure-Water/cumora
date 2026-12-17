@@ -136,6 +136,10 @@ test('secure engine PATH cannot select a model-planted engine shadow', {
   assert.equal((await execFileP('claude', [], { env: { PATH: compatibilityPath } })).stdout.trim(), 'model-shadow')
 })
 
+test('the Cumora MCP shim preserves Electron Node mode when launching its nested CLI', () => {
+  assert.match(CUMORA_MCP_SHIM, /'ELECTRON_RUN_AS_NODE'/)
+})
+
 test('writeShim emits a Windows command launcher beside the shared Node shim', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'cumora-windows-shim-'))
   cleanup.push(() => rm(dir, { recursive: true, force: true }))

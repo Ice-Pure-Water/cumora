@@ -1637,6 +1637,7 @@ function claudeSecureMcpConfig(env: NodeJS.ProcessEnv): string {
         args: [mcpShim],
         env: {
           CUMORA_AGENT_IPC_DIR: env.CUMORA_AGENT_IPC_DIR ?? '',
+          ELECTRON_RUN_AS_NODE: env.ELECTRON_RUN_AS_NODE ?? '1',
         },
       },
     },
@@ -2067,7 +2068,7 @@ function codexSecureConfigOverrides(args: { home: string; env: NodeJS.ProcessEnv
     const mcpShim = args.env.CUMORA_AGENT_MCP_SHIM
     const ipcDir = args.env.CUMORA_AGENT_IPC_DIR
     if (!mcpShim || !ipcDir) throw new Error('secure Cumora MCP bridge is not configured')
-    const mcp = `mcp_servers.cumora={command=${tomlString(process.execPath)},args=[${tomlString(mcpShim)}],env={CUMORA_AGENT_IPC_DIR=${tomlString(ipcDir)}},required=true,enabled_tools=["cli"],default_tools_approval_mode="approve"}`
+    const mcp = `mcp_servers.cumora={command=${tomlString(process.execPath)},args=[${tomlString(mcpShim)}],env={CUMORA_AGENT_IPC_DIR=${tomlString(ipcDir)},ELECTRON_RUN_AS_NODE=${tomlString(args.env.ELECTRON_RUN_AS_NODE ?? '1')}},required=true,enabled_tools=["cli"],default_tools_approval_mode="approve"}`
     secureArgs.push('-c', mcp)
   }
   return secureArgs
