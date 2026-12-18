@@ -2,8 +2,6 @@
 'use strict'
 
 const { spawn } = require('node:child_process')
-const { createWriteStream } = require('node:fs')
-const { PassThrough } = require('node:stream')
 const { chmod, mkdir, readFile, rename, writeFile } = require('node:fs/promises')
 const os = require('node:os')
 const path = require('node:path')
@@ -91,6 +89,20 @@ class ComputerManager {
         managed: true,
       }
     }
+    if (computer && settings?.activeServerUrl === computer.serverUrl) {
+      const service = await this._serviceStatus().catch(() => null)
+      if (service?.installed) {
+        this.state = service.running
+          ? { mode: 'running', managed: true }
+          : { mode: 'stopped', managed: true }
+        return {
+          ...this.state,
+          computerId: computer.computerId,
+          serverUrl: computer.serverUrl,
+          autoStart: settings?.autoStart ?? false,
+        }
+      }
+    }
     if (this.state.mode === 'failed') return { ...this.state, computerId: computer?.computerId, serverUrl: computer?.serverUrl, autoStart: settings?.autoStart ?? false }
     return {
       mode: computer ? 'stopped' : 'unpaired',
@@ -140,11 +152,20 @@ class ComputerManager {
     if (this.child) await this.stop()
     const args = ['agent', 'computer', '--pair', input.pairingCode, '--server', serverUrl]
     if (input.engine) args.push('--engine', input.engine)
-    const result = await this._spawnDaemon(args, serverUrl, 90_000)
+    // Install the daemon under the OS supervisor so work survives desktop quit,
+    // machine restart, and daemon crashes. The CLI pairs first, then exits after
+    // the supervisor confirms installation.
+    args.push('--install-service')
+    const result = await this._runCli(args, 90_000)
     if (!result.ok) return result
-
+    const computer = await this.readComputerConfig()
+    const service = await this._serviceStatus().catch(() => null)
+    if (!computer || computer.serverUrl !== serverUrl || !service?.installed || !service.running) {
+      return { ok: false, code: 'computer-service-install-failed', details: result.details }
+    }
     await this.writeSettings({ activeServerUrl: serverUrl, autoStart: true })
-    return { ok: true, computerId: result.computerId, serverUrl, autoStart: true }
+    this.state = { mode: 'running', managed: true }
+    return { ok: true, computerId: computer.computerId, serverUrl, autoStart: true }
   }
 
   async startSaved(force = false) {
@@ -165,8 +186,17 @@ class ComputerManager {
     }
     try { await this.checkCliAvailable() }
     catch (error) { return { ok: false, code: error.code || 'computer-runtime-unavailable' } }
-    const result = await this._spawnDaemon(['agent', 'computer', '--server', computer.serverUrl], computer.serverUrl, 60_000)
-    if (!result.ok) return result
+    const service = await this._serviceStatus().catch(() => null)
+    const action = service?.installed
+      ? (service.running ? null : '--restart')
+      : '--install-service'
+    if (action) {
+      const started = await this._runCli(['agent', 'computer', action], 60_000)
+      if (!started.ok) return started
+    }
+    const afterStart = await this._serviceStatus().catch(() => null)
+    if (!afterStart?.running) return { ok: false, code: 'computer-service-not-running' }
+    this.state = { mode: 'running', managed: true }
     return { ok: true, computerId: computer.computerId, serverUrl: computer.serverUrl, autoStart: settings?.autoStart ?? false }
   }
 
@@ -175,9 +205,19 @@ class ComputerManager {
     try { serverUrl = normalizeServerOrigin(origin) }
     catch { return { ok: false, code: 'invalid-server-origin' } }
     const settings = await this.readSettings() ?? { autoStart: true }
-    await this.writeSettings({ ...settings, activeServerUrl: serverUrl })
-    if (this.child && this.currentServerUrl !== serverUrl) await this.stop()
     const computer = await this.readComputerConfig()
+    if (computer && computer.serverUrl !== serverUrl) {
+      if (this.child && this.currentServerUrl !== serverUrl) {
+        await this.stop()
+      } else if (settings.activeServerUrl === computer.serverUrl) {
+        const service = await this._serviceStatus().catch(() => null)
+        if (service?.installed && service.running) {
+          const stopped = await this._runCli(['agent', 'computer', '--stop'], 30_000)
+          if (!stopped.ok) return stopped
+        }
+      }
+    }
+    await this.writeSettings({ ...settings, activeServerUrl: serverUrl })
     if (computer?.serverUrl === serverUrl && settings.autoStart === true) return this.startSaved(false)
     return { ok: true, serverUrl }
   }
@@ -186,21 +226,43 @@ class ComputerManager {
     if (typeof enabled !== 'boolean') return { ok: false, code: 'invalid-computer-config' }
     const settings = await this.readSettings() ?? { activeServerUrl: null }
     await this.writeSettings({ ...settings, autoStart: enabled })
+    const computer = await this.readComputerConfig()
+    if (computer && settings.activeServerUrl === computer.serverUrl) {
+      if (enabled) {
+        const result = await this.startSaved(true)
+        if (!result.ok) return result
+      } else {
+        const result = await this._runCli(['agent', 'computer', '--stop'], 30_000)
+        if (!result.ok) return result
+        this.state = { mode: 'stopped', managed: true }
+      }
+    }
     return { ok: true, autoStart: enabled }
   }
 
   async stop() {
     const child = this.child
-    if (!child) { this.state = { mode: 'stopped' }; return { ok: true } }
-    this.stopping = true
-    if (child.exitCode === null && child.signalCode === null) {
-      child.kill('SIGTERM')
-      await Promise.race([new Promise((resolve) => child.once('exit', resolve)), this.wait(12_000)])
-      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+    if (child) {
+      this.stopping = true
+      if (child.exitCode === null && child.signalCode === null) {
+        child.kill('SIGTERM')
+        await Promise.race([new Promise((resolve) => child.once('exit', resolve)), this.wait(12_000)])
+        if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+      }
+      if (this.child === child) this.child = null
+      this.currentServerUrl = null
+    } else {
+      const computer = await this.readComputerConfig()
+      const settings = await this.readSettings()
+      if (computer && settings?.activeServerUrl === computer.serverUrl) {
+        const service = await this._serviceStatus().catch(() => null)
+        if (service?.installed && service.running) {
+          const result = await this._runCli(['agent', 'computer', '--stop'], 30_000)
+          if (!result.ok) return result
+        }
+      }
     }
-    if (this.child === child) this.child = null
-    this.currentServerUrl = null
-    this.state = { mode: 'stopped' }
+    this.state = { mode: 'stopped', managed: true }
     return { ok: true }
   }
 
@@ -218,8 +280,25 @@ class ComputerManager {
     }
   }
 
-  _runOneShot(args, timeoutMs) {
-    return new Promise((resolve, reject) => {
+  async _serviceStatus() {
+    const result = await this._runCli(['agent', 'computer', '--status'], 15_000)
+    if (!result.ok) return { installed: false, running: false }
+    const line = `${result.stdout}\n${result.stderr}`
+    const serviceLine = line.split('\n').find((entry) => entry.startsWith('service:')) || ''
+    return {
+      installed: /\binstalled\b/i.test(serviceLine) && !/\bnot installed\b/i.test(serviceLine),
+      running: /installed\s*[·:]\s*(?:running|active)\b/i.test(serviceLine),
+      output: line.slice(-4_000),
+    }
+  }
+
+  async _runOneShot(args, timeoutMs) {
+    const result = await this._runCli(args, timeoutMs)
+    return { code: result.ok ? 0 : 1, stdout: result.stdout || '', stderr: result.stderr || '' }
+  }
+
+  _runCli(args, timeoutMs) {
+    return new Promise((resolve) => {
       const child = this.spawnProcess(this.execPath, [this.cliPath, ...args], {
         cwd: this.homePath,
         env: this._environment(''),
@@ -228,75 +307,30 @@ class ComputerManager {
       })
       let stdout = ''
       let stderr = ''
-      const timer = setTimeout(() => { child.kill('SIGTERM'); reject(new ComputerManagerError('computer-doctor-timeout')) }, timeoutMs)
+      const timer = setTimeout(() => {
+        child.kill('SIGTERM')
+        resolve({ ok: false, code: 'computer-command-timeout', stdout, stderr })
+      }, timeoutMs)
       child.stdout?.on('data', (chunk) => { stdout = (stdout + String(chunk)).slice(-24_000) })
       child.stderr?.on('data', (chunk) => { stderr = (stderr + String(chunk)).slice(-8_000) })
-      child.once('error', () => { clearTimeout(timer); reject(new ComputerManagerError('computer-runtime-unavailable')) })
+      child.once('error', () => {
+        clearTimeout(timer)
+        resolve({ ok: false, code: 'computer-runtime-unavailable', stdout, stderr })
+      })
       child.once('exit', (code) => {
         clearTimeout(timer)
-        resolve({ code: code ?? 1, stdout, stderr })
+        const output = `${stdout}\n${stderr}`
+        resolve({
+          ok: code === 0,
+          code: code === 0 ? undefined : 'computer-command-failed',
+          stdout,
+          stderr,
+          details: output.slice(-4_000),
+        })
       })
     })
   }
 
-  _spawnDaemon(args, serverUrl, timeoutMs) {
-    return new Promise((resolve) => {
-      const log = new PassThrough()
-      void mkdir(this.userDataPath, { recursive: true, mode: 0o700 }).then(() => {
-        const stream = createWriteStream(this.logPath, { flags: 'a', mode: 0o600 })
-        stream.on('error', () => {})
-        log.pipe(stream)
-      }).catch(() => {})
-      const child = this.spawnProcess(this.execPath, [this.cliPath, ...args], {
-        cwd: this.homePath,
-        env: this._environment(serverUrl),
-        stdio: ['ignore', 'pipe', 'pipe'],
-        windowsHide: true,
-      })
-      this.child = child
-      this.currentServerUrl = serverUrl
-      this.stopping = false
-      this.state = { mode: 'starting' }
-      let buffer = ''
-      let settled = false
-      let pairedComputerId = null
-      const finish = (value) => {
-        if (settled) return
-        settled = true
-        clearTimeout(timer)
-        resolve(value)
-      }
-      const onData = (chunk) => {
-        const text = String(chunk)
-        log.write(text)
-        buffer = (buffer + text).slice(-24_000)
-        const paired = buffer.match(/paired as ([A-Za-z0-9_-]+)/)
-        if (paired) pairedComputerId = paired[1]
-        if (/starting .+ @ https?:\/\//.test(buffer)) {
-          this.state = { mode: 'running', serverUrl, computerId: pairedComputerId }
-          finish({ ok: true, computerId: pairedComputerId })
-        }
-      }
-      child.stdout?.on('data', onData)
-      child.stderr?.on('data', (chunk) => { log.write(chunk); buffer = (buffer + String(chunk)).slice(-24_000) })
-      const timer = setTimeout(() => {
-        this.state = { mode: 'failed', code: 'computer-start-timeout' }
-        finish({ ok: false, code: 'computer-start-timeout' })
-        child.kill('SIGTERM')
-      }, timeoutMs)
-      child.once('error', () => {
-        this.state = { mode: 'failed', code: 'computer-runtime-unavailable' }
-        finish({ ok: false, code: 'computer-runtime-unavailable' })
-      })
-      child.once('exit', (code) => {
-        log.end()
-        if (this.child === child) this.child = null
-        if (this.stopping) return
-        this.state = { mode: 'failed', code: code === 0 ? 'computer-exited' : 'computer-start-failed' }
-        finish({ ok: false, code: this.state.code, details: buffer.slice(-4_000) })
-      })
-    })
-  }
 }
 
 module.exports = { ComputerManager, ComputerManagerError, normalizeServerOrigin }

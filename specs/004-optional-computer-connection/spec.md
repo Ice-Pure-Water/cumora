@@ -16,7 +16,7 @@ Computer 是 Bot 可选的执行资源，不是用户初始化服务器的步骤
 
 1. Given 有健康、可运行的本机 Agent，When 用户连接这台计算机，Then 当前 Server 创建或更新 Computer 记录，daemon 报告在线。
 2. Given 没有可运行的 Agent，When 用户连接，Then 不消耗配对码、不创建 Computer 行，并显示安装/登录提示。
-3. Given 连接完成，When Desktop 重新启动且自动启动开启，Then 重新启动与当前 Server 配对的本机 daemon。
+3. Given 连接完成，When Desktop 退出、机器重启或 daemon 崩溃，Then OS 监督服务在登录时启动并在崩溃后恢复 daemon；Cumora Desktop 可查询、启动和停止该服务。
 4. Given 用户切换到另一台 Server，When 原 Computer 属于另一台 Server，Then 不把原 daemon token 发给新 Server，也不把 Computer 迁移或复制过去。
 
 ### US2 - 没有本地 Computer 仍可使用 Server 工作区（P1）
@@ -37,6 +37,8 @@ Computer 是 Bot 可选的执行资源，不是用户初始化服务器的步骤
 - **FR-003**：没有可运行 Agent 或配对/启动失败 MUST 显示可恢复错误；配对失败不得显示成功状态。
 - **FR-004**：本机 Computer 进程和配对凭据 MUST 由设备本地管理；配对凭据不得经过 renderer 再传给其他 Server。
 - **FR-005**：本机 daemon 的自动启动配置 MUST 与活动 Server origin 匹配。
+- **FR-010**：Electron 本机配对 MUST 安装现有 OS 监督服务（macOS LaunchAgent、Linux systemd --user、Windows Task Scheduler）；Cumora Desktop 退出 MUST NOT 停止该服务。
+- **FR-011**：Electron MUST 通过服务状态命令报告实际运行状态，并通过服务 stop/restart 操作控制已安装服务；切换到不同 Server 时 MUST 停止旧 Server 对应的 daemon。
 - **FR-006**：Server 管理的任务和 Bot 工作区状态必须保持服务器侧；Computer 是可替换的执行资源。
 - **FR-007**：Server 托管和本地 Computer 两种 Bot 执行位置继续可在每个 Bot 配置中选择。
 - **FR-008**：PWA 没有系统进程启动权限时 MUST 保留远程 Computer 配对命令流程。
@@ -55,3 +57,4 @@ Computer 是 Bot 可选的执行资源，不是用户初始化服务器的步骤
 - **SC-002**：无 Computer 用户仍可使用主应用和 Server 托管的 Bot 资源。
 - **SC-003**：本地 daemon 自动启动不会跨 Server 连接复用凭据。
 - **SC-004**：服务器可在 Computer 离线期间保留消息任务并在重连后恢复。
+- **SC-005**：桌面配对后的 Computer daemon 在退出 Cumora 和机器重启后仍由 OS 服务运行；桌面状态与服务实际状态一致。

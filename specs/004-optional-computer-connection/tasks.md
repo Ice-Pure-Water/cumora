@@ -26,3 +26,11 @@
 **验收**：关闭服务器托管执行后，新工作区 Bot 等待本地 Computer；配对后 Bot 转到本机执行，托管目标分配被拒绝。
 
 - [X] T013 在配置隔离的 `INTEGRATION_DATABASE_URL` 后运行 `server/src/__integration__/free-tier-limits.test.ts`，验证托管关闭时初始 Bot 待机、Computer 配对接手及拒绝托管目标。
+
+## Phase 5：桌面本机 daemon 持续运行
+
+**验收**：Electron 配对安装 OS 监督服务；服务状态和桌面操作一致；退出桌面不停止 daemon；切换 Server 时停止旧 origin 的服务。
+
+- [X] T014 在 `electron/computer-manager.cjs` 将本机配对、自动启动、状态查询和停止/恢复接入现有 `--install-service`、`--status`、`--stop`、`--restart` CLI。
+- [X] T015 更新 `spec.md`、`plan.md` 和 `quickstart.md`，记录 OS 监督服务生命周期及桌面退出后的运行语义。
+- [ ] T016 更新并运行 `server/src/__tests__/electron-computer-manager.test.ts`，覆盖 OS 服务安装、退出后保活语义、停止/恢复、崩溃/重启状态和 Server 切换。
