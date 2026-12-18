@@ -35,7 +35,7 @@
 - [X] T015 更新 `spec.md`、`plan.md` 和 `quickstart.md`，记录 OS 监督服务生命周期及桌面退出后的运行语义。
 - [X] T016 更新并运行 `server/src/__tests__/electron-computer-manager.test.ts`，覆盖 OS 服务安装、服务停止与恢复、模拟崩溃后的状态/重启及 Server origin 隔离；focused tests 通过。
 
-## Phase 6：Server 调度、本地 agenda 推理与 Rust 同步
+## Phase 6：Server 调度、本地 agenda 推理与执行资源分离
 
 **验收**：BYOA agenda 的时间触发由 Server 发起；任务数据由 Server 提供；分类与实际执行使用本地 Computer 资源；Cloud placement 保持原行为。
 
@@ -44,6 +44,6 @@
 - [X] T019 在 `server/src/agents/runtime/server.ts` 改造 `/agenda` 为只返回 classifier payload，新增 `/agenda/decision` 负责重读 agenda、去重并 claim stalls。
 - [X] T020 在 `server/src/agents/computer/daemon.ts` 只响应 Server idle scheduled wake 检查 agenda；使用本机 classifier 和本地主 Engine；把 agenda cost 记为 `purpose=agenda`。
 - [X] T021 更新 `CONTEXT.md`、`docs/BYOA.md`、`docs/COORDINATION.md` 和本规格，记录控制面/执行资源边界及资源隔离。
-- [X] T022 新增 `rust-port.md`，记录 HTTP wire contract、调度语义、失败策略、ledger purpose 和 Rust parity 验收项。
+- [X] T022 将执行位置职责、BYOA agenda 调度规则及 API 工作项更新到 Rust 全面重构的 `spec.md`、`plan.md`、`tasks.md` 和 `contracts/agent-agenda.md`；不另设 Rust 迁移约定文档。
 - [X] T023 新增 scheduler 轮转与 classifier prompt 单测；更新 Electron service lifecycle 单测。运行 `npm test`：1812 pass、7 skipped、0 failed；`npm run server:typecheck` 与 `npm run typecheck` 通过。
 - [X] T024 使用隔离数据库 `cumora_test_agenda` 运行 `agent-idle-agenda.test.ts`（15 pass）与 `runtime-server.test.ts`（36 pass），验证 Server agenda 路由不调用模型、positive decision 重读最新任务及 `purpose=agenda` ledger。第一次直接运行遗漏项目默认 `EMAIL_DOMAIN`，按集成脚本配置为 `cumora.local` 后重跑通过。
