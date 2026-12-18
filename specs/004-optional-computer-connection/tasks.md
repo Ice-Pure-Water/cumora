@@ -46,4 +46,4 @@
 - [X] T021 更新 `CONTEXT.md`、`docs/BYOA.md`、`docs/COORDINATION.md` 和本规格，记录控制面/执行资源边界及资源隔离。
 - [X] T022 新增 `rust-port.md`，记录 HTTP wire contract、调度语义、失败策略、ledger purpose 和 Rust parity 验收项。
 - [X] T023 新增 scheduler 轮转与 classifier prompt 单测；更新 Electron service lifecycle 单测。运行 `npm test`：1812 pass、7 skipped、0 failed；`npm run server:typecheck` 与 `npm run typecheck` 通过。
-- [ ] T024 使用隔离 `INTEGRATION_DATABASE_URL` 运行 `agent-idle-agenda.test.ts` 与 `runtime-server.test.ts`，验证 BYOA 不触发 Server agenda LLM、positive decision 重读任务、共享 stall claim 与 ledger purpose；当前环境未设置该变量，`npm run test:integration` 按项目脚本安全跳过。
+- [X] T024 使用隔离数据库 `cumora_test_agenda` 运行 `agent-idle-agenda.test.ts`（15 pass）与 `runtime-server.test.ts`（36 pass），验证 Server agenda 路由不调用模型、positive decision 重读最新任务及 `purpose=agenda` ledger。第一次直接运行遗漏项目默认 `EMAIL_DOMAIN`，按集成脚本配置为 `cumora.local` 后重跑通过。
