@@ -27,16 +27,16 @@ _Avoid_: 用户角色
 
 ## Bot 与执行资源
 
-**Bot 服务**：Bot 的身份、配置、持续触发和运行状态等产品能力；它不等同于具体 Agent Engine 或 Model。
+**Bot 服务**：Bot 的身份、共享对话、服务器侧定时触发、任务持久化和运行状态等产品能力；它不等同于具体 Agent Engine 或 Model。服务器负责让这些能力在成员共享的 Server 中持续工作。
 _Avoid_: Agent
 
-**Bot 执行配置**：为单个 Bot 选择的 Agent Engine、执行位置和 Model/Provider 资源。
+**Bot 执行配置**：为单个 Bot 选择的 Agent Engine、执行位置和 Model/Provider 资源；它决定推理与工具执行消耗本地还是服务器资源，不改变 Bot 服务归属和共享语义。
 _Avoid_: Bot 类型
 
 **Computer**：承载 Bot 执行工作的主机资源。Cumora Server 上的 Computer 提供托管执行；配对 Computer 运行在用户本机或其管理的机器上。
 _Avoid_: 工作区
 
-**本地执行器**：运行在用户设备或其管理的 Computer 上，承载 Agent Engine、本地工具和本地 Provider 凭据的执行环境。
+**本地执行器**：运行在用户设备或其管理的 Computer 上，承载 Agent Engine、本地工具和本地 Provider 凭据的执行环境。它接收服务器调度的共享任务并在本机完成分类推理和执行；定时触发、共享状态和任务归属仍属于 Cumora Server。
 _Avoid_: 服务器工作区
 
 **Bot 运行位置**：单个 Bot 选择的执行资源位置，当前为服务器托管或用户配对的本地 Computer。它独立于用户初始化时选择的服务器连接方式。

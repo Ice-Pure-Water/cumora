@@ -15,7 +15,7 @@ import { healthPool, pool } from './db/pool.js'
 import { redis } from './redis.js'
 import { startScanner } from './agents/scanner.js'
 import { startScheduler } from './agents/scheduler.js'
-import { startIdleScheduler } from './agents/idle.js'
+import { startByoaAgendaScheduler, startIdleScheduler } from './agents/idle.js'
 import { backfillStarterAgents, backfillHumanGravatars, backfillStarterAvatars } from './onboardCompany.js'
 import { backfillMemoryEmbeddings } from './agents/embeddings.js'
 import { startStaleAgentRunSweeper } from './agents/observability.js'
@@ -292,8 +292,17 @@ async function main() {
   if (process.env.ENABLE_IDLE !== 'false' && env.IDLE_INTERVAL_MS > 0) {
     const handle = startIdleScheduler(env.IDLE_INTERVAL_MS)
     if (handle) {
-      console.log(`[boot] idle scheduler running every ${env.IDLE_INTERVAL_MS}ms (min quiet ${env.IDLE_MIN_QUIET_MIN}min)`)
+      console.log(`[boot] managed idle scheduler running every ${env.IDLE_INTERVAL_MS}ms (min quiet ${env.IDLE_MIN_QUIET_MIN}min)`)
       handle.unref()
+    }
+  }
+
+  // BYOA agenda checks have their own Server clock so local Agents do not need
+  // a daemon-local timer and do not spend Server Model calls on classification.
+  if (process.env.ENABLE_BYOA_AGENDA !== 'false' && env.BYOA_AGENDA_INTERVAL_MS > 0) {
+    const handle = startByoaAgendaScheduler(env.BYOA_AGENDA_INTERVAL_MS)
+    if (handle) {
+      console.log(`[boot] BYOA agenda scheduler running every ${env.BYOA_AGENDA_INTERVAL_MS}ms`)
     }
   }
 

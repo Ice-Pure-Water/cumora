@@ -75,6 +75,9 @@ async function pickAgent(companyId: string): Promise<IdleCandidate | null> {
          FROM participants p
         WHERE p.kind = 'agent'
           AND p.departed_at IS NULL
+          AND (p.computer_id IS NULL OR EXISTS (
+            SELECT 1 FROM computers c WHERE c.id = p.computer_id AND c.kind = 'cloud'
+          ))
           AND p.company_id = $1
           AND p.status IN ('avail', 'resting')
         ORDER BY random()
@@ -231,6 +234,75 @@ async function runIdleTickUnlocked(): Promise<void> {
       console.warn(`[idle] tenant ${companyId} failed`, e)
     }
   }
+}
+
+const BYOA_AGENDA_LOCK_KEY = 1129661762
+const BYOA_AGENDA_PAGE_SIZE = 20
+let byoaAgendaCursor = ''
+let byoaAgendaTickRunning = false
+
+/** Server-side clock for BYOA agenda checks. This sends a lightweight idle wake;
+ * the paired daemon fetches task data and runs its classifier locally. A stable
+ * cursor spreads large fleets across ticks instead of starving agents after the
+ * per-minute low-priority wake budget is reached. */
+async function runByoaAgendaTick(): Promise<void> {
+  const client = await pool.connect()
+  try {
+    const lock = await client.query<{ ok: boolean }>(
+      'SELECT pg_try_advisory_lock($1) AS ok', [BYOA_AGENDA_LOCK_KEY],
+    )
+    if (lock.rows[0]?.ok !== true) return
+    try {
+      const selectPage = (afterId: string) => pool.query<{ id: string }>(
+        `SELECT p.id
+           FROM participants p
+           JOIN computers c ON c.id = p.computer_id AND c.company_id = p.company_id
+          WHERE p.kind = 'agent'
+            AND p.departed_at IS NULL
+            AND p.status IN ('avail', 'resting')
+            AND c.kind IN ('local', 'vps')
+            AND ($1 = '' OR p.id > $1)
+          ORDER BY p.id
+          LIMIT $2`,
+        [afterId, BYOA_AGENDA_PAGE_SIZE],
+      )
+      let { rows } = await selectPage(byoaAgendaCursor)
+      if (rows.length === 0 && byoaAgendaCursor) {
+        byoaAgendaCursor = ''
+        rows = (await selectPage('')).rows
+      }
+      for (const agent of rows) {
+        byoaAgendaCursor = agent.id
+        try {
+          await wakeIdleAgent(agent.id, 'idle', null, null, {
+            idleReason: 'server agenda schedule tick',
+          })
+        } catch (error) {
+          console.warn(`[idle] BYOA agenda wake failed for ${agent.id}:`, error instanceof Error ? error.message : error)
+        }
+      }
+    } finally {
+      await client.query('SELECT pg_advisory_unlock($1)', [BYOA_AGENDA_LOCK_KEY])
+        .catch(() => { /* session teardown releases it anyway */ })
+    }
+  } finally {
+    client.release()
+  }
+}
+
+export function startByoaAgendaScheduler(intervalMs = 60_000): NodeJS.Timeout | null {
+  if (!Number.isFinite(intervalMs) || intervalMs <= 0) return null
+  const tick = (): void => {
+    if (byoaAgendaTickRunning) return
+    byoaAgendaTickRunning = true
+    runByoaAgendaTick()
+      .catch((error) => console.error('[idle] BYOA agenda scheduler failed:', error))
+      .finally(() => { byoaAgendaTickRunning = false })
+  }
+  setImmediate(tick)
+  const handle = setInterval(tick, intervalMs)
+  handle.unref?.()
+  return handle
 }
 
 export function startIdleScheduler(intervalMs: number): NodeJS.Timeout | null {

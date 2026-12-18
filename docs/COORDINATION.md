@@ -274,38 +274,37 @@ verbatim-content-dup has no such analog. (T9 of the 6/3 push showed an
 agent using `--send-anyway` to force a verbatim 下-下; the server now
 enforces.)
 
-### 5c. Stall pipeline + deterministic fallback (proactive wake)
-`server/src/agents/agenda.ts` — when an agent's chat is quiet, the
-`maybeAgendaTurn` heartbeat calls `gatherAgentAgenda` (cheap SQL) which
-includes `loadStalledConversations`. Stalls in the window [`STALL_MIN_MS`
-(5min) … `STALL_MAX_MS` (6h)] surface to `classifyAgendaActionable`. If
-the classifier says yes AND the agent wins the `claimStallNudge` NX claim
-(Redis key `cumora:nudge:<convoId>`), the agent's big brain wakes with
-the stall as its focus. Exactly **one** member ever nudges per stall.
+### 5c. Server-scheduled agenda checks and shared stall claims
+`server/src/agents/idle.ts` owns both clocks: the slower managed idle scheduler
+and the dedicated BYOA agenda scheduler (default 60s, capped/round-robined in
+pages). For a managed agent, the Server gathers the agenda and uses its
+configured model for `classifyAgendaActionable`. For a BYOA agent, the dedicated
+scheduler sends an idle wake without model inference; the daemon fetches
+`/runtime/agenda`, runs the same classifier prompt on its local fast model, and
+posts a positive verdict to `/runtime/agenda/decision`. The decision endpoint re-reads task data and keeps
+`claimStallNudge` authoritative on the Server (Redis key
+`cumora:nudge:<convoId>`), so exactly **one** member can claim a stall. The
+Computer owns agenda inference and task execution; the Server owns timing,
+shared data and cross-agent claims. If the Computer is offline, a later Server
+idle tick reevaluates the task.
+
+For managed agents, classifier failures retain the conservative deterministic
+fallback: exactly one stall, someone else spoke last, ≤30 minutes silent, and
+no other cards/events. BYOA local classifier failures fail closed for that
+scheduled check and wait for the next Server tick; they never invoke a Server
+model as a fallback. Both paths remain bounded by the NX nudge claim.
 
 **Two-tier nudge cooldown** (commit `0fbfae5`):
-- `NUDGE_COOLDOWN_MS` = 45min — the cerebellum **said yes**; one nudge
+- `NUDGE_COOLDOWN_MS` = 45min — the classifier **said yes**; one nudge
   is enough.
-- `NUDGE_COOLDOWN_FALLBACK_MS` = 5min — when the classifier was
-  **unavailable** (see deterministic fallback below) we can't trust the
-  one woken agent's judgment as final; reopen for other members.
+- `NUDGE_COOLDOWN_FALLBACK_MS` = 5min — managed classifier unavailable;
+  a conservative fallback claim can be retried for another member.
 
-**Deterministic fallback** (commit `1938693`): when
-`classifyAgendaActionable` catches a classifier error (e.g. sub2api's
-`gpt-5.4-mini` returns "no available accounts"), do NOT just fail-closed
-into "no work" — that silently breaks the entire stall safety net during
-an outage. Instead carve out the narrowest deterministic case:
-**exactly one stall**, someone else spoke last (agent owes a reply), ≤30
-minutes silent, no other cards/events. Everything else still fails
-closed. Cost is still bounded by the NX nudge claim.
-
-**Decline cap** (commit `e1d83e7`): the fallback path tracks per-
+**Decline cap** (commit `e1d83e7`): managed fallback claims track per-
 conversation declines in Redis (`cumora:nudge-declines:<convoId>`). After
-**3** successive fallback claims without the convo advancing (= 3 woken
-agents each declined), stop firing the fallback for that stall. The LLM
-judgment has converged; further hammering burns tokens for no decision
-change. Reset on any new message in the convo (`resetStallNudgeDeclines`
-called from `cmdReply` post-INSERT).
+**3** successive fallback claims without the convo advancing, stop firing the
+fallback for that stall. Reset on any new message in the convo
+(`resetStallNudgeDeclines` called from `cmdReply` post-INSERT).
 
 ### 5d. Hold-token-gated overrides — `--send-anyway` / `--force` acknowledge, never skip
 `server/src/agents/seen-boundary.ts` `recordHold` / `consumeHold` /
@@ -834,7 +833,7 @@ fallback) and absent-member coverage (team-adapts principle).
 | `server/src/agents/cli.ts` | `cmdReply` server-side: seen-cursor freshness preflight, pre-INSERT verbatim-dup, atomic in-transaction verbatim-dup + sequence-claim. Plus `doc create` / `calendar create` recently-created same-title dedup (HELD, `--force` hold-token-gated). |
 | `server/src/agents/seen-boundary.ts` | Redis monotonic SET for the per-(agent, convo) "seen seq" baseline. Also the hold token (`record/consume/clearHold`) that gates `--send-anyway` / `--force` on a prior server-shown HOLD — seq-bound, dies at turn end / ack / 2-min TTL (see 5d). Also the per-turn HELD counter (`recordHeldAttempt` / `heldEscalationNote`) that turns repeated holds into "conclude now" instead of another round-trip (see 5f). The retired compose-anchor helpers live here too (see 5a). |
 | `server/src/agents/agenda.ts` | `loadStalledConversations`, `classifyAgendaActionable` (with deterministic fallback when classifier 503's), `claimStallNudge` (45min for classified, 5min for fallback), decline cap + `resetStallNudgeDeclines`. |
-| `server/src/agents/runtime/server.ts` | `/runtime/inbox` endpoint with `?probe=1` flag for non-advancing reads. `/thinking/mark` / `/thinking/unmark` bracket the turn (they also still stamp the vestigial compose-anchor — see 5a). `/agenda` routes the nudge `source` flag (classified vs fallback) into `claimStallNudge`. |
+| `server/src/agents/runtime/server.ts` | `/runtime/inbox` endpoint with `?probe=1` flag for non-advancing reads. `/thinking/mark` / `/thinking/unmark` bracket the turn (they also still stamp the vestigial compose-anchor — see 5a). `/agenda` prepares BYOA classifier input without model calls; `/agenda/decision` re-reads tasks and applies the shared stall claim. |
 | `server/src/agents/runtime/inproc-client.ts` | `loadInbox()` — must remain a PURE READ. No more recordSeen side-effect (that broke a6e69aa). `markThinking`/`peekThinking` for the ZSET-based "who's composing here" claim. |
 | `server/src/agents/computer/registry.ts` | `listAgentsForComputer` with per-engine `computer.engine_defaults` precedence and local CLI defaults. |
 | `server/src/agents/computer/claude-user-settings.ts` | `CLAUDE_CORE_ENV_KEYS` (the seven-key provider bootstrap allowlist), `CLAUDE_TURN_ENV_KEYS` + their validation, and `isCustomAnthropicEndpoint()` — which treats `api.anthropic.com` as first-party and an unparseable base URL as custom (§1). |

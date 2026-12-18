@@ -96,6 +96,8 @@ export const env = {
    * Set to 0 to disable.
    */
   IDLE_INTERVAL_MS: Number(process.env.IDLE_INTERVAL_MS ?? 15 * 60_000),
+  /** Server timer for BYOA local agenda checks; set to 0 or ENABLE_BYOA_AGENDA=false to disable. */
+  BYOA_AGENDA_INTERVAL_MS: Number(process.env.BYOA_AGENDA_INTERVAL_MS ?? 60_000),
   /** Min minutes since an agent last spoke before they're eligible for an idle tick. */
   IDLE_MIN_QUIET_MIN: Number(process.env.IDLE_MIN_QUIET_MIN ?? 25),
   /** for distributed deploys, identify this instance in logs / pubsub */

@@ -34,3 +34,15 @@
 - [X] T014 在 `electron/computer-manager.cjs` 将本机配对、自动启动、状态查询和停止/恢复接入现有 `--install-service`、`--status`、`--stop`、`--restart` CLI。
 - [X] T015 更新 `spec.md`、`plan.md` 和 `quickstart.md`，记录 OS 监督服务生命周期及桌面退出后的运行语义。
 - [ ] T016 更新并运行 `server/src/__tests__/electron-computer-manager.test.ts`，覆盖 OS 服务安装、退出后保活语义、停止/恢复、崩溃/重启状态和 Server 切换。
+
+## Phase 6：Server 调度、本地 agenda 推理与 Rust 同步
+
+**验收**：BYOA agenda 的时间触发由 Server 发起；任务数据由 Server 提供；分类与实际执行使用本地 Computer 资源；Cloud placement 保持原行为。
+
+- [X] T017 在 `server/src/agents/idle.ts` 区分 BYOA 与 managed placement；BYOA idle tick 只发送 Server scheduled wake，不调用 Server agenda classifier。
+- [X] T018 在 `server/src/agents/agenda.ts` 抽出共享 classifier prompt builder，并新增无 Server runtime 依赖的 `server/src/agents/agenda-verdict.ts` parser。
+- [X] T019 在 `server/src/agents/runtime/server.ts` 改造 `/agenda` 为只返回 classifier payload，新增 `/agenda/decision` 负责重读 agenda、去重并 claim stalls。
+- [X] T020 在 `server/src/agents/computer/daemon.ts` 只响应 Server idle scheduled wake 检查 agenda；使用本机 classifier 和本地主 Engine；把 agenda cost 记为 `purpose=agenda`。
+- [X] T021 更新 `CONTEXT.md`、`docs/BYOA.md`、`docs/COORDINATION.md` 和本规格，记录控制面/执行资源边界及资源隔离。
+- [X] T022 新增 `rust-port.md`，记录 HTTP wire contract、调度语义、失败策略、ledger purpose 和 Rust parity 验收项。
+- [ ] T023 更新并运行 scheduler、runtime route、daemon agenda 相关回归测试及 typecheck；检查 Cloud placement 不变和 BYOA 无 Server agenda LLM call。

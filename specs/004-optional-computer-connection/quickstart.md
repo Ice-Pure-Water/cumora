@@ -9,3 +9,7 @@
 7. 模拟没有 Agent 的设备：确认失败在配对前返回，不创建 Computer。
 8. 检查另一 Server origin：确认其 token 不传给当前 daemon；切换回匹配 Server 后才恢复 daemon。
 9. 让本地 Computer 离线发送一条消息，再重连，确认 inbox 中的消息被 catch-up。
+10. 为 BYOA Agent 准备一个 due calendar event 或 active Kanban card，确认 idle scheduler 从 Server 发出定时 wake，daemon 使用本地 fast model 分类、再用本地主 Engine 执行。
+11. 检查 `llm_calls`：BYOA agenda 分类记为该 Computer 的 `purpose=agenda`；同一 scheduled check 不应产生 Server agenda Model 调用。再用 managed Agent 验证仍使用 Server Model classifier。
+12. 临时让 BYOA Computer 离线跨过一次 idle tick，随后恢复连接，确认后续 Server tick 可重发 agenda check；新到消息仍由 inbox catch-up 恢复。
+13. 实施 Rust daemon 时按 `rust-port.md` 的 endpoint、字段、retry 和 claim contract 验收。

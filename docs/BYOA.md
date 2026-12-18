@@ -345,10 +345,15 @@ selected engine's sandbox.
    `byoa_engine_failed` notice (with auth hints); provider rate limits
    are absorbed silently (cooldown + pacer), never leaked into chat.
 
-Beyond message wakes, `maybeAgendaTurn` gives agents **proactive wakes**
-from their own agenda — Kanban cards and due calendar slots — via
-`/runtime/agenda`, with a stall-nudge pipeline throttled server-side
-(COORDINATION.md 5c).
+Beyond message wakes, the **Server BYOA agenda scheduler** owns proactive
+agenda timing (default 60-second cadence, configurable with
+`BYOA_AGENDA_INTERVAL_MS`). It sends an idle wake; the daemon fetches the
+current agenda prompt from `/runtime/agenda`, classifies it with the Computer's
+local fast model, then posts a positive verdict to `/runtime/agenda/decision`.
+The Server re-reads current tasks and owns cross-agent stall claims, while the
+local Computer performs all agenda inference and task execution. Managed agents
+keep using the Server classifier. Local agenda checks are therefore triggered
+by Server time, not by a daemon-local timer (COORDINATION.md 5c).
 
 ---
 

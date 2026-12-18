@@ -50,6 +50,7 @@ import {
 } from '../runtime/wake-options.js'
 import { SKYPE_EMOTICONS_GUIDE } from '../skype-emoticons.js'
 import { finalizeTriage, isRateLimited, parseTriage } from '../triage-core.js'
+import { parseAgendaVerdict } from '../agenda-verdict.js'
 import { type ActionSurface, actionSurfaceFor, actionSurfaceText, calendarExampleText, postingMechanicsText } from './prompt-surface.js'
 import { allowUnsandboxedByoa, classifyEngineFailure, detectEnginesWithStatus, ENGINE_IDS, engineFailureOf, engineVisionCapability, type DetectedEngineSnapshot, type EngineHopReport, type EngineId, type EngineRunResult, type EngineSession, type EngineUsage, enrichDetectedEngines, evaluateRunnableEngines, getAdapter, loginCodexRuntime, runEngineDoctor, type RunnableEngineEvaluation, snapshotDetectedEngines } from './engine.js'
 import { EngineSessionStore, sessionIdPreview } from './session-store.js'
@@ -205,22 +206,11 @@ export function chargeSteerBudget(b: SteerBudget, chars: number): SteerBudget {
   return { ...b, steers: b.steers + 1, chars: b.chars + Math.max(0, chars) }
 }
 
-// Board-awareness: when chat is idle, check the agent's AGENDA (assigned Kanban
-// cards + due calendar events) so it PROACTIVELY picks up assigned board work
-// instead of only reacting to a chat push. Gated like the cloud idle scheduler:
-// the agent must have been QUIET (no turn) for AGENDA_QUIET_MS — that quiet window
-// is the anti-loop (after it acts, it isn't re-woken until quiet again) — and we
-// check at most every AGENDA_CHECK_MS so the 20s poll doesn't hammer it.
-// Tightened 3min/2min → 90s/60s: agents have NO wall-clock wakes — a judge who
-// says "vote closes in 2 minutes" and goes idle can only be re-woken by a new
-// message (there may be none: everyone voted), the 20s poll (no-ops once the
-// inbox is acked), or THIS agenda sweep. Measured in werewolf game13: all six
-// votes were in by 13:53:05 and the tally sat until a player prodded the judge
-// at 13:56:53 — a 4-minute dead-air gap bounded exactly by quiet+check. 90/60
-// caps "it's someone's move and nobody speaks" recovery at ~2.5min while the
-// server-side agenda classifier (support-model, Cumora-subsidized — not the
-// operator's quota) stays throttled by these same gates. A real fix is
-// first-class agent reminders; this narrows the gap now.
+// Agenda checks are triggered by the Server idle scheduler. These local guards
+// suppress a stale/duplicate tick after a recent turn and bound repeat work if
+// the Server emits overlapping wakes; they do not create a local timer.
+// Tightened 3min/2min → 90s/60s after a BYOA turn could otherwise miss timely
+// board work. Classification itself uses the Computer's local fast model.
 const AGENDA_QUIET_MS = 90_000
 const AGENDA_CHECK_MS = 60_000
 const MAX_VISIBLE_ERROR_CHARS = 900
@@ -315,10 +305,10 @@ export function needsOperatorFix(err: string | null | undefined): boolean {
 
 /** What a finished engine turn says about trying again, in one place.
  *
- *  A turn ends on one of two paths — the chat wake, and the proactive agenda
- *  heartbeat that fires every AGENDA_CHECK_MS on its own — and both end at this
- *  same question. They used to answer it differently: the chat path put a
- *  signed-out engine to sleep for fifteen minutes, and the agenda path did not.
+ *  A turn ends on one of two paths — the chat wake, and the Server-scheduled
+ *  proactive agenda wake — and both end at this same question. They used to
+ *  answer it differently: the chat path put a signed-out engine to sleep for
+ *  fifteen minutes, and the agenda path did not.
  *  So an agent nobody happened to be chatting with kept exactly the spin the
  *  pause exists to stop, one dead spawn a minute, indefinitely.
  *
@@ -730,6 +720,20 @@ interface RuntimeTriagePayload {
    *  (suppress) instead of open, so a flaky local model can't amplify a loop.
    *  Absent/false → fail open (a human is present; never leave them hanging). */
   failClosed?: boolean
+}
+
+interface RuntimeAgendaPayload {
+  actionable?: boolean
+  instructions?: string
+  input?: string
+  counts?: { cards?: number; events?: number; stalls?: number }
+}
+
+interface RuntimeAgendaDecision {
+  actionable?: boolean
+  focus?: string
+  brief?: string
+  reason?: string
 }
 
 // ─── arg parsing ────────────────────────────────────────────────────────
@@ -2005,6 +2009,8 @@ export class AgentRunner {
    *  agenda wakes, and the throttle for how often we check the board. */
   private lastTurnEndedAt = 0
   private lastAgendaCheckAt = 0
+  /** Set only by the Server's scheduled idle wake; agenda checks are not locally clocked. */
+  private pendingAgendaCheck = false
   /** Same-turn steering state: a guard against concurrent steer checks, and the
    *  last direct-message id we steered (so repeated wakes for it don't re-inject). */
   private sideSteering = false
@@ -2756,9 +2762,17 @@ export class AgentRunner {
   }
 
   /** Post one local-triage record to the cost ledger. Best-effort. */
-  private async recordTriageUsage(token: string, actionable: boolean, reason: string, usage?: EngineUsage, model?: string | null): Promise<void> {
+  private async recordTriageUsage(
+    token: string,
+    actionable: boolean,
+    reason: string,
+    usage?: EngineUsage,
+    model?: string | null,
+    purpose: 'inbox-triage' | 'agenda' = 'inbox-triage',
+  ): Promise<void> {
     await runtimeBest(this.cfg.serverUrl, '/triage', token, {
       source: `byoa-${this.adapter.id}`,
+      purpose,
       model: model || this.triageModel(),
       actionable,
       reason,
@@ -3065,48 +3079,82 @@ export class AgentRunner {
     return `${this.standingPrompt()}\n\n════════\n\n${delta}`
   }
 
-  /** When chat is idle, PROACTIVELY pick up assigned board work — the BYOA analog
-   *  of the cloud idle scheduler's agenda heartbeat. Gated by a quiet window (the
-   *  anti-loop) + a throttle so the 20s poll doesn't hammer it. Runs through the
-   *  SAME persistent engine; isolated from the chat path so it can't break it. */
+  /** Server schedules idle agenda checks and prepares the authoritative task
+   *  snapshot. The paired Computer performs the classifier inference locally;
+   *  Server only finalizes a positive verdict against fresh DB state and claims
+   *  shared stalled conversations. */
   private async maybeAgendaTurn(token: string): Promise<void> {
     const now = Date.now()
     if (now - this.lastTurnEndedAt < AGENDA_QUIET_MS) return
     if (now - this.lastAgendaCheckAt < AGENDA_CHECK_MS) return
     this.lastAgendaCheckAt = now
-    // Same pause guard as runTurn — a throttle or a signed-out engine hit on a
-    // chat turn stops the heartbeat too, because it would hit exactly the same
-    // wall. Re-fires on the next AGENDA_CHECK_MS tick once the pause expires.
-    // Place this BEFORE the /agenda fetch + /runs row creation so we don't
-    // leak a 'running' run row that the stale-run sweeper later reaps.
     if (Date.now() < this.engineBackoffUntil) {
       const leftS = Math.round((this.engineBackoffUntil - Date.now()) / 1000)
       console.log(`[computer] ${this.agent.id} agenda skip: engine paused (${this.engineBackoffWhy}), ${leftS}s left`)
       return
     }
-    const ag = await runtimeGet<{ actionable?: boolean; brief?: string; focus?: string }>(
-      this.cfg.serverUrl, '/agenda', token,
-    )
-    if (!ag?.actionable || !ag.brief) return
-    console.log(`[computer] ${this.agent.id} agenda turn START — proactive board work${ag.focus ? `: ${ag.focus.slice(0, 80)}` : ''}`)
+
+    const payload = await runtimeGet<RuntimeAgendaPayload>(this.cfg.serverUrl, '/agenda', token)
+    if (!payload?.actionable || !payload.instructions || !payload.input) return
+    await triageSem.acquire()
+    await spawnPacer.gate()
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), TRIAGE_TIMEOUT_MS)
+    const onStop = () => controller.abort(this.teardown.signal.reason)
+    this.teardown.signal.addEventListener('abort', onStop, { once: true })
+    let classified: { text: string; error?: string; usage?: EngineUsage; model?: string | null }
+    try {
+      await mkdir(TRIAGE_DIR, { recursive: true })
+      this.teardown.signal.throwIfAborted()
+      const pending = this.adapter.classify({
+        cwd: TRIAGE_DIR,
+        prompt: `${payload.instructions}\n\n${payload.input}`,
+        env: this.engineEnv(),
+        model: this.triageModelPin(),
+        signal: controller.signal,
+      })
+      this.activeTriage = pending
+      classified = await pending
+    } catch (err) {
+      classified = { text: '', error: err instanceof Error ? err.message : String(err) }
+    } finally {
+      clearTimeout(timer)
+      triageSem.release()
+      this.activeTriage = null
+      this.teardown.signal.removeEventListener('abort', onStop)
+    }
+
+    classified.text = redactProviderSecret(classified.text, this.provider)
+    if (classified.error) classified.error = redactProviderSecret(classified.error, this.provider)
+    if (classified.error || !classified.text.trim()) {
+      const reason = classified.error ?? 'no output'
+      console.warn(`[computer] ${this.agent.id} local agenda classifier failed: ${reason.slice(0, 200)} — defer to next Server tick`)
+      void this.recordTriageUsage(token, false, reason, classified.usage, classified.model, 'agenda')
+      return
+    }
+    const parsed = parseAgendaVerdict(classified.text)
+    const actionable = parsed?.actionable === true || parsed?.actionable === 'true' || parsed?.actionable === 1
+    const focus = String(parsed?.focus ?? '').trim().slice(0, 240)
+    const reason = String(parsed?.reason ?? (parsed ? 'local agenda verdict' : 'unparseable local agenda verdict')).slice(0, 240)
+    const verdict = { actionable: actionable && Boolean(focus), focus, reason }
+    void this.recordTriageUsage(token, verdict.actionable, reason, classified.usage, classified.model, 'agenda')
+    if (!verdict.actionable) return
+
+    const finalized = await runtimeBest(this.cfg.serverUrl, '/agenda/decision', token, verdict) as RuntimeAgendaDecision | null
+    if (!finalized?.actionable || !finalized.brief) return
+    const brief = finalized.brief
+    const finalFocus = finalized.focus || focus
+    console.log(`[computer] ${this.agent.id} agenda turn START — local classifier${finalFocus ? `: ${finalFocus.slice(0, 80)}` : ''}`)
     await this.postStatus(token, 'thinking')
     const run = (await runtimeBest(this.cfg.serverUrl, '/runs', token, {
       trigger: { source: 'byoa-agenda', engine: this.adapter.id },
     })) as { runId?: string } | null
-    // Pin the per-hop ledger's `runId` for the lifetime of this turn so every
-    // hop emitted by the engine is linked back to the agent_runs row. Cleared
-    // in finally below alongside the heartbeat stop.
     this.currentRunId = run?.runId ?? null
     const stopRunBeat = this.beatRun(token, run?.runId)
     let exitCode = 0
     let engineError: string | null = null
     let turnUsage: EngineUsage | undefined
     let turnModel: string | null | undefined
-    // Spawn jitter + concurrency gate — same reason as the chat path (see
-    // runTurn): when multiple agents on this computer hit the agenda
-    // heartbeat in the same tick (they often do — same poll interval, all
-    // due at once), staggering AND capping concurrent spawns keeps the
-    // provider's short-window burst limit from rejecting them all.
     await bigBrainSem.acquire()
     await spawnPacer.gate()
     try {
@@ -3115,7 +3163,7 @@ export class AgentRunner {
         runtimeGet<{ roster: string }>(this.cfg.serverUrl, '/roster', token).then((r) => r?.roster ?? '').catch(() => ''),
       ])
       this.teardown.signal.throwIfAborted()
-      const result = await this.runWithSessionRecovery(this.agendaDelta(ag.brief, memoryDigest, roster))
+      const result = await this.runWithSessionRecovery(this.agendaDelta(brief, memoryDigest, roster))
       exitCode = result.exitCode
       turnUsage = result.usage
       turnModel = result.model
@@ -3129,18 +3177,11 @@ export class AgentRunner {
     } finally {
       stopRunBeat()
       this.lastTurnEndedAt = Date.now()
-      // Per-turn ledger drain: turn just ended, push any queued hops promptly
-      // instead of waiting for the 250ms timer. Fire-and-forget — the void
-      // wraps because a slow flush must not block the chat path.
       this.currentRunId = null
       void this.reporter.flush()
       await this.postStatus(token, 'avail')
-      // Mirror chat path: release the concurrency slot regardless of outcome.
       bigBrainSem.release()
     }
-    // Rate-limit: same as chat-turn path — suppress the user-facing notice
-    // and just defer (no inbox state to keep here since agenda turns are
-    // proactive; next heartbeat re-evaluates after cooldown).
     const outcome = classifyTurnOutcome(engineError)
     if (engineError && outcome !== 'rate-limited') {
       await this.publishEngineFailure({ token, runId: run?.runId, conversationId: null, error: engineError, exitCode })
@@ -3149,19 +3190,11 @@ export class AgentRunner {
       spawnPacer.onRateLimited()
       console.warn(`[computer] ${this.agent.id} agenda engine RATE-LIMITED — cooling down ${Math.round(ENGINE_BACKOFF_AFTER_RATE_LIMIT_MS / 1000)}s, pacer now ${spawnPacer.intervalMs}ms`)
     } else if (outcome === 'operator-fix') {
-      // This heartbeat used to be the one path that published the notice and
-      // then came straight back a minute later, and again, for as long as the
-      // engine stayed signed out — fifteen dead spawns per agent inside the
-      // single window the notice is deduplicated over, so the fleet burned its
-      // error budget while the operator saw one message about it.
       console.warn(`[computer] ${this.agent.id} agenda engine needs operator action — pausing ${Math.round(ENGINE_BACKOFF_AFTER_OPERATOR_FIX_MS / 60000)}min: ${engineError?.slice(0, 160)}`)
     } else if (outcome === 'ok') {
       spawnPacer.onOk()
     }
     this.applyTurnBackoff(outcome)
-    // Finalize the run — WITHOUT this the row stays 'running' and the 10-min
-    // stale-run sweeper reaps EVERY agenda turn as "orphaned" (the bug behind the
-    // recurring Failed/orphaned runs), no matter how fast the turn actually was.
     if (run?.runId) {
       await runtimeBest(this.cfg.serverUrl, `/runs/${run.runId}/finish`, token, {
         status: exitCode === 0 ? 'completed' : 'failed',
@@ -3195,12 +3228,14 @@ export class AgentRunner {
     reason: string,
     convo?: string | null,
     backgroundBrief?: WakeBackgroundBrief | null,
+    agendaCheck = false,
   ): void {
     if (this.stopped) return
     this.pendingBackgroundBrief = mergeWakeBackgroundBriefs(
       this.pendingBackgroundBrief,
       backgroundBrief,
     )
+    this.pendingAgendaCheck ||= agendaCheck
     if (this.busy) {
       // A turn is already running. Coalesce as usual (the rerun re-reads the inbox),
       // BUT if this wake is a DIRECT ping, STEER it into the running turn so the
@@ -3315,6 +3350,8 @@ export class AgentRunner {
     try {
       do {
         this.pendingRerun = false
+        const activeAgendaCheck = this.pendingAgendaCheck
+        this.pendingAgendaCheck = false
         // Triage-trouble backoff: while triage is cooling down (after a rate-limit
         // or a fail-open), skip the WHOLE turn — no triage call, no engine spawn —
         // so we neither hammer a broken/throttled triage nor burn the big brain.
@@ -3371,11 +3408,9 @@ export class AgentRunner {
         if (!wakeHasActionableInput(hasReal, activeBackgroundBrief)) {
           await this.ackSeen(token, seen)
           await this.postStatus(token, 'avail')
-          // No per-tick log: this is the idle steady state (every poll × agent),
-          // same reasoning as the 'inbox empty' skip below.
-          // Chat is idle → maybe there's assigned BOARD work to proactively pick up
-          // (quiet+throttle gated, so this isn't a per-poll cost).
-          await this.maybeAgendaTurn(token)
+          // Scheduled agenda work is checked only when the Server idle scheduler
+          // explicitly wakes this Computer; the daemon does not run its own timer.
+          if (activeAgendaCheck) await this.maybeAgendaTurn(token)
           continue
         }
         // A deliberate manual brief is already actionable, just like the cloud
@@ -3425,8 +3460,9 @@ export class AgentRunner {
           // the loop that woke (or nearly woke) the big brain on every tick.
           await this.ackSeen(token, seen)
           await this.postStatus(token, 'avail')
-          // Chat had nothing for us → maybe proactively pick up assigned board work.
-          await this.maybeAgendaTurn(token)
+          // Chat had nothing for us. Only a Server-scheduled idle wake may
+          // trigger agenda retrieval/classification.
+          if (activeAgendaCheck) await this.maybeAgendaTurn(token)
           continue
         }
         // Mirror the cloud agent EXACTLY (turn.ts): the small brain ONLY gated
@@ -3705,7 +3741,8 @@ export class AgentRunner {
             if (convo) this.lastWakeConvo = convo
             const trigger = wake.options.trigger ? `:${wake.options.trigger}` : ''
             console.log(`[computer] ${this.agent.id} SSE ${evt.event}${trigger} received${convo ? ` convo=${convo}` : ''}${backgroundBrief ? ` brief=${backgroundBrief.source ?? 'manual'}` : ''}${deliveryMs != null ? ` deliveryLatency=${deliveryMs}ms` : ''}`)
-            this.scheduleWake(`sse-${evt.event}${trigger}`, convo, backgroundBrief)
+            const agendaCheck = evt.event === 'wake' && wake.options.idleReason === 'server agenda schedule tick'
+            this.scheduleWake(`sse-${evt.event}${trigger}`, convo, backgroundBrief, agendaCheck)
           }
           // 'ready' is a no-op keepalive.
         }
