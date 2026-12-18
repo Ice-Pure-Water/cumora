@@ -14,6 +14,7 @@ x-cumora-environment: &cumora-environment
   CUMORA_ADMIN_EMAILS: ${CUMORA_ADMIN_EMAILS:?Set CUMORA_ADMIN_EMAILS in .env.selfhost}
   CUMORA_AUTH_DONE_URL: ${CUMORA_PUBLIC_URL:-http://localhost:5181}/
   CUMORA_INVITE_BASE_URL: ${CUMORA_PUBLIC_URL:-http://localhost:5181}/
+  PUBLIC_HOST: ${PUBLIC_HOST:-${CUMORA_PUBLIC_URL:-http://localhost:5181}}
   CUMORA_CORS_ORIGINS: ${CUMORA_CORS_ORIGINS:-app://cumora}
   CUMORA_UPLOAD_DIR: /data/uploads
   CUMORA_SELF_HOSTED: "1"

@@ -34,7 +34,7 @@
 - Docker 镜像按最小运行依赖和非 root 用户加固，同时兼容当前 Kubernetes Agent Runtime；卷目录的 UID/GID 和上传写权限纳入验收。
 - 提供健康检查、启动顺序和清晰的迁移日志。应用 readiness 依赖数据库可用；迁移服务失败必须阻止 Server 可用。
 - 备份包括 Postgres、上传卷，以及稳定的 `AGENT_RUNTIME_SECRET` 和部署配置；对象存储需按其自身策略备份。提供可执行的恢复说明。
-- 保留现有 OrbStack/GKE 文档；Compose 作为普通单机/VM 的推荐入口，通用 Kubernetes/Helm 后续再做。
+- 保留现有 OrbStack/GKE 文档；Compose 仍是普通单机/VM 的正式支持入口。另提供一个面向已有集群的单副本 Helm chart 和 EKS/AKS values 示例；多副本 HA 暂不支持，边界见 `docs/SELF_HOSTING_HA.md`。
 
 ## 数据模型
 

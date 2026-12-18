@@ -1,0 +1,13 @@
+# Keep fallback/classic Docker builders from sending local build outputs when
+# a Dockerfile-specific ignore file is not honored by the Compose implementation.
+.git
+**/.git
+node_modules
+**/node_modules
+release
+**/release
+dist
+**/dist
+target
+**/target
+.DS_Store

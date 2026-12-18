@@ -374,13 +374,15 @@ kubectl logs agent-<id>
 - **Monitoring** — both Pods (server + agent) log to stdout/stderr
   which GKE auto-collects to Cloud Logging. Set up alerting on
   agent_runs.status='failed' or kubelet's container_restart_count.
-- **Idle scheduler** — runs in-process on EACH server replica, and that
-  is not safe. `server/src/agents/idle.ts` calls `wakeAgent` directly.
-  It does not publish `CH_MESSAGE_NEW`, and there is no SETNX, advisory
-  lock, or in-flight guard. Every replica classifies agendas and can wake
-  the same agents. Until that changes, set `IDLE_INTERVAL_MS=0` or
-  `ENABLE_IDLE=false` on all but one replica, or run a single server
-  replica. The table below is the ownership record for the other loops.
+- **Managed idle scheduler** — `server/src/agents/idle.ts` uses a
+  PostgreSQL advisory lock; one replica selects and classifies a quiet
+  `cloud` Agent per tenant. BYOA agents are excluded from this slower,
+  Server-model path.
+- **BYOA agenda scheduler** — a separate 60s Server timer uses its own
+  PostgreSQL advisory lock and cursor-paged batches. It sends wake events
+  to `local`/`vps` Computers; agenda classification and execution use the
+  Computer's local Model/Engine. See the `BYOA agenda scheduler` row below.
+  The table is the ownership record for the other in-process loops.
 
 ## Background task topology
 
@@ -393,7 +395,8 @@ today, not what a new loop should copy without reading the file.
 | Mailbox scheduler | `agents/scheduler.ts` `startScheduler` | Redis subscribe; no interval | Per-message wake claim, 60s TTL | Subscribers are meant to run on every replica |
 | Wake-retry worker | `scheduler.ts` `startWakeRetryWorker` | 5s; per-process in-flight guard | Redis claim | Yes, via the claim |
 | Scanner | `agents/scanner.ts` | `SCANNER_INTERVAL_MS` (90s); `ENABLE_SCANNER=false` | `pg_try_advisory_lock`, plus a Redis wake claim | Yes. One replica holds the lock |
-| Idle scheduler | `agents/idle.ts` | `IDLE_INTERVAL_MS` (15min); `0` or `ENABLE_IDLE=false` | None | No. Duplicate classification and wakes |
+| Managed idle scheduler | `agents/idle.ts` | `IDLE_INTERVAL_MS` (15min); `0` or `ENABLE_IDLE=false` | PostgreSQL session advisory lock | Yes. One replica owns the tick |
+| BYOA agenda scheduler | `agents/idle.ts` | `BYOA_AGENDA_INTERVAL_MS` (60s); `0` or `ENABLE_BYOA_AGENDA=false` | PostgreSQL session advisory lock; 20-Agent cursor page | Yes. One replica owns each page; Computer runs local classification |
 | Email retry | `email-retry.ts` | `EMAIL_RETRY_INTERVAL_MS` (60s); `0` disables | `FOR UPDATE SKIP LOCKED` | Yes |
 | Email attachment GC | `email-gc.ts` | `EMAIL_GC_INTERVAL_MS` (24h); `0` disables | None. Deletes are idempotent | Overlapping sweeps waste work; a lost delete race is harmless |
 | DB GC | `db-gc.ts` | `DB_GC_INTERVAL_MS` (5min); `0` disables | None. Deletes are idempotent | Same as email GC |
