@@ -52,15 +52,30 @@ function fakeChild() {
   return child
 }
 
-function spawnFor(rootPath: string, calls: Array<{ args: string[]; env: NodeJS.ProcessEnv }>) {
+function spawnFor(
+  rootPath: string,
+  calls: Array<{ args: string[]; env: NodeJS.ProcessEnv }>,
+  serviceState = { installed: false, running: false },
+) {
+  const state = serviceState
   return (_executable: string, args: string[], options: { env: NodeJS.ProcessEnv }) => {
     calls.push({ args, env: options.env })
     const child = fakeChild()
+    const finish = (code = 0) => {
+      child.exitCode = code
+      child.emit('exit', code, null)
+    }
     setImmediate(async () => {
       if (args.includes('--check-engines')) {
         child.stdout.write(JSON.stringify({ runnable: ['codex'], blocked: [] }) + '\n')
-        child.exitCode = 0
-        child.emit('exit', 0, null)
+        finish()
+        return
+      }
+      if (args.includes('--status')) {
+        child.stdout.write(state.installed
+          ? `service: installed · ${state.running ? 'running (pid 42)' : 'NOT running'}\n`
+          : 'service: not installed — run --install-service\n')
+        finish()
         return
       }
       if (args.includes('--pair')) {
@@ -69,10 +84,26 @@ function spawnFor(rootPath: string, calls: Array<{ args: string[]; env: NodeJS.P
         await writeFile(join(configDir, 'computer.json'), JSON.stringify({
           serverUrl: args[args.indexOf('--server') + 1], computerId: 'comp-local-test', deviceToken: 'private-token',
         }))
-        child.stdout.write('[computer] paired as comp-local-test — starting…\n')
       }
-      const serverUrl = args[args.indexOf('--server') + 1]
-      child.stdout.write(`[computer] cumora test · starting local-test @ ${serverUrl}\n`)
+      if (args.includes('--install-service')) {
+        state.installed = true
+        state.running = true
+        child.stdout.write('[computer] installed background service\n')
+        finish()
+        return
+      }
+      if (args.includes('--stop')) {
+        state.installed = false
+        state.running = false
+        finish()
+        return
+      }
+      if (args.includes('--restart')) {
+        state.running = state.installed
+        finish(state.installed ? 0 : 1)
+        return
+      }
+      finish()
     })
     return child
   }
@@ -91,7 +122,7 @@ test('one-click pairing starts the local daemon without exposing its device toke
   const result = await manager.connect({ pairingCode: 'pairing-code-123456', serverUrl: 'https://cumora.example.test', engine: doctor.engine })
   assert.equal(result.ok, true)
   assert.equal(result.computerId, 'comp-local-test')
-  assert.ok(calls.some(({ args }) => args.includes('--pair')))
+  assert.ok(calls.some(({ args }) => args.includes('--pair') && args.includes('--install-service')))
   assert.equal((await manager.status()).mode, 'running')
   assert.equal(JSON.stringify(await manager.status()).includes('private-token'), false)
   assert.equal((JSON.parse(await readFile(join(dir, 'settings', 'computer-manager.json'), 'utf8')) as Record<string, unknown>).activeServerUrl, 'https://cumora.example.test')
@@ -115,7 +146,46 @@ test('a saved local Computer restarts only for its selected Server', async () =>
   const switched = await manager.setActiveServer('https://second.example.test')
   assert.equal(switched.ok, true)
   assert.equal((await manager.startSaved()).code, 'computer-paired-to-another-server')
-  assert.equal(calls.length, 0)
+  assert.equal(calls.filter(({ args }) => args.includes('--status')).length, 1)
+  assert.equal(calls.some(({ args }) => args.includes('--restart') || args.includes('--install-service')), false)
+})
+
+test('saved Computer service starts, reports a crash, recovers, and stops cleanly', async () => {
+  const dir = await root()
+  const homePath = join(dir, 'home')
+  await mkdir(join(homePath, '.cumora'), { recursive: true })
+  await writeFile(join(homePath, '.cumora', 'computer.json'), JSON.stringify({
+    serverUrl: 'https://local.example.test', computerId: 'comp-local-test', deviceToken: 'private-token',
+  }))
+  const settingsPath = join(dir, 'settings')
+  await mkdir(settingsPath, { recursive: true })
+  await writeFile(join(settingsPath, 'computer-manager.json'), JSON.stringify({
+    version: 1, activeServerUrl: 'https://local.example.test', autoStart: true,
+  }))
+  const calls: Array<{ args: string[]; env: NodeJS.ProcessEnv }> = []
+  const service = { installed: false, running: false }
+  const manager = new ComputerManager({
+    userDataPath: settingsPath, homePath, appPath: dir, execPath: process.execPath,
+    checkCliAvailable: async () => {}, spawnProcess: spawnFor(homePath, calls, service), wait: async () => {},
+  })
+
+  const started = await manager.startSaved(true)
+  assert.equal(started.ok, true)
+  assert.ok(calls.some(({ args }) => args.includes('--install-service')))
+  assert.equal((await manager.status()).mode, 'running')
+
+  // Model a supervised daemon crash while leaving the OS service installed.
+  service.running = false
+  assert.equal((await manager.status()).mode, 'stopped')
+  const recovered = await manager.startSaved(true)
+  assert.equal(recovered.ok, true)
+  assert.ok(calls.some(({ args }) => args.includes('--restart')))
+  assert.equal((await manager.status()).mode, 'running')
+
+  const stopped = await manager.stop()
+  assert.equal(stopped.ok, true)
+  assert.equal(service.installed, false)
+  assert.equal((await manager.status()).mode, 'stopped')
 })
 
 test('computer startup-at-login setting is persisted', async () => {

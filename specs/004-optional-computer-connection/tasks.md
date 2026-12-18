@@ -33,7 +33,7 @@
 
 - [X] T014 在 `electron/computer-manager.cjs` 将本机配对、自动启动、状态查询和停止/恢复接入现有 `--install-service`、`--status`、`--stop`、`--restart` CLI。
 - [X] T015 更新 `spec.md`、`plan.md` 和 `quickstart.md`，记录 OS 监督服务生命周期及桌面退出后的运行语义。
-- [ ] T016 更新并运行 `server/src/__tests__/electron-computer-manager.test.ts`，覆盖 OS 服务安装、退出后保活语义、停止/恢复、崩溃/重启状态和 Server 切换。
+- [X] T016 更新并运行 `server/src/__tests__/electron-computer-manager.test.ts`，覆盖 OS 服务安装、服务停止与恢复、模拟崩溃后的状态/重启及 Server origin 隔离；focused tests 通过。
 
 ## Phase 6：Server 调度、本地 agenda 推理与 Rust 同步
 
@@ -45,4 +45,5 @@
 - [X] T020 在 `server/src/agents/computer/daemon.ts` 只响应 Server idle scheduled wake 检查 agenda；使用本机 classifier 和本地主 Engine；把 agenda cost 记为 `purpose=agenda`。
 - [X] T021 更新 `CONTEXT.md`、`docs/BYOA.md`、`docs/COORDINATION.md` 和本规格，记录控制面/执行资源边界及资源隔离。
 - [X] T022 新增 `rust-port.md`，记录 HTTP wire contract、调度语义、失败策略、ledger purpose 和 Rust parity 验收项。
-- [ ] T023 更新并运行 scheduler、runtime route、daemon agenda 相关回归测试及 typecheck；检查 Cloud placement 不变和 BYOA 无 Server agenda LLM call。
+- [X] T023 新增 scheduler 轮转与 classifier prompt 单测；更新 Electron service lifecycle 单测。运行 `npm test`：1812 pass、7 skipped、0 failed；`npm run server:typecheck` 与 `npm run typecheck` 通过。
+- [ ] T024 使用隔离 `INTEGRATION_DATABASE_URL` 运行 `agent-idle-agenda.test.ts` 与 `runtime-server.test.ts`，验证 BYOA 不触发 Server agenda LLM、positive decision 重读任务、共享 stall claim 与 ledger purpose；当前环境未设置该变量，`npm run test:integration` 按项目脚本安全跳过。

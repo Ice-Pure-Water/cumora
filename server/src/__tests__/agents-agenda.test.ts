@@ -8,6 +8,7 @@ import { test, after, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   renderAgendaBrief,
+  buildAgendaClassifierRequest,
   classifyAgendaActionable,
   parseAgendaVerdict,
   AGENDA_CLASSIFIER_ERROR,
@@ -265,6 +266,14 @@ test('renderAgendaForClassifier sorts cards and stalls by id, not recency', () =
   })
   assert.ok(out.indexOf('c-a') < out.indexOf('c-z'), 'cards sorted by id')
   assert.ok(out.indexOf('direct-a') < out.indexOf('direct-z'), 'stalls sorted by conversationId')
+})
+
+test('buildAgendaClassifierRequest is a pure prompt builder for local and managed classifiers', () => {
+  const request = buildAgendaClassifierRequest({ persona: STUB_PERSONA, agenda: SINGLE_CARD_AGENDA })
+  assert.match(request.instructions, /Reply ONLY as strict JSON/)
+  assert.match(request.input, /Agent: Atlas, Operator/)
+  assert.match(request.input, /Ship migration/)
+  assert.match(request.input, /\[assigned\]/)
 })
 
 test('renderAgendaBrief opens with the action override + includes ids', () => {

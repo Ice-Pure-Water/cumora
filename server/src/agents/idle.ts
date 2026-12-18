@@ -43,6 +43,8 @@ export function __setIdleClassifierForTesting(fn: ClassifyFn | null): void {
 export function _resetIdleForTests(): void {
   wakeIdleAgent = wakeAgent
   classifyAgenda = classifyAgendaActionable
+  byoaAgendaCursor = ''
+  byoaAgendaTickRunning = false
 }
 
 /** Session advisory lock. Distinct from the schema, rollup, and scanner keys.
@@ -245,7 +247,7 @@ let byoaAgendaTickRunning = false
  * the paired daemon fetches task data and runs its classifier locally. A stable
  * cursor spreads large fleets across ticks instead of starving agents after the
  * per-minute low-priority wake budget is reached. */
-async function runByoaAgendaTick(): Promise<void> {
+export async function runByoaAgendaTick(): Promise<void> {
   const client = await pool.connect()
   try {
     const lock = await client.query<{ ok: boolean }>(
