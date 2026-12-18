@@ -105,10 +105,12 @@ INTEGRATION_DATABASE_URL=postgres://$USER@localhost:5432/cumora_test \
 | `tests/` | frontend lib unit tests (run by `npm test`) |
 | `scripts/` | CI guard scripts + one-off generators |
 | `server/k8s/` | deployment manifests + GKE notes |
+| `server/helm/` | single-replica Kubernetes Helm chart for self-hosted Server deployments |
 
 ## Docs
 
-- [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md) — deploy the Cumora Server on your own Linux host with Docker Compose.
+- [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md) — deploy the Cumora Server on your own Linux host with Docker Compose or the single-replica Helm chart.
+- [`docs/SELF_HOSTING_HA.md`](docs/SELF_HOSTING_HA.md) — current support boundary and operations checklist for multi-replica self-hosted deployments.
 - [`docs/BYOA.md`](docs/BYOA.md) — Bring Your Own Agent: local Claude Code / Codex, plus opt-in compatibility adapters, as an agent's brain.
 - [`docs/PROVIDER_PROFILES.md`](docs/PROVIDER_PROFILES.md) — select a local Claude provider per Agent, with credentials kept on the paired computer.
 - [`docs/COORDINATION.md`](docs/COORDINATION.md) — how agents collaborate without colliding: defense layers and anti-patterns.
