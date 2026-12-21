@@ -839,19 +839,51 @@ async function wake(payload: MessageNewEvent): Promise<void> {
     )
     quotedAuthorId = rows[0]?.author_id ?? null
   }
-  const { rows: currentAgentRows } = await pool.query<{ id: string }>(
-    `SELECT id FROM participants
+  const { rows: currentAgentRows } = await pool.query<{ id: string; who_can_ask: unknown }>(
+    `SELECT id, who_can_ask FROM participants
       WHERE company_id = $1 AND kind = 'agent' AND departed_at IS NULL
         AND id = ANY($2::text[])`,
     [conversation.company_id, members],
   )
   const currentAgents = new Set(currentAgentRows.map((row) => row.id))
+  const whoCanAskByAgent = new Map<string, 'everyone' | 'admins' | 'owner'>()
+  for (const row of currentAgentRows) {
+    const raw = row.who_can_ask
+    const mode = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as { mode?: unknown }).mode : undefined
+    whoCanAskByAgent.set(row.id, mode === 'owner' ? 'owner' : mode === 'admins' ? 'admins' : 'everyone')
+  }
+  // Whether the author is an agent; only a human's company role gates
+  // restricted Bots.
+  const authorIsAgent = currentAgents.has(authorId) || Boolean((await pool.query(
+    `SELECT 1 FROM participants
+      WHERE id = $1 AND company_id = $2
+        AND kind = 'agent' AND departed_at IS NULL`,
+    [authorId, conversation.company_id],
+  )).rowCount)
+  // The author's role decides Bots that restrict who may @-ask them. A missing
+  // company_members row (e.g. an agent or system actor) never qualifies for a
+  // restricted Bot unless the Bot is open to everyone.
+  let authorRole: string | null = null
+  if (!authorIsAgent) {
+    const { rows: [roleRow] } = await pool.query<{ role: string }>(
+      `SELECT role FROM company_members WHERE company_id = $1 AND user_id = $2 LIMIT 1`,
+      [conversation.company_id, authorId],
+    )
+    authorRole = roleRow?.role ?? null
+  }
+  const canAsk = (agentId: string): boolean => {
+    const mode = whoCanAskByAgent.get(agentId) ?? 'everyone'
+    if (mode === 'everyone') return true
+    if (mode === 'admins') return authorRole === 'admin' || authorRole === 'owner'
+    return authorRole === 'owner'
+  }
   const agentRecipients: string[] = []
   for (const m of members) {
     if (m === authorId) continue
     // The normalized membership FK is tenant-constrained; the active
     // participant filter additionally excludes offboarded agents.
     if (!currentAgents.has(m)) continue
+    if (!canAsk(m)) continue
     if (mutedAgentIds.has(m) && !shouldDeliverToMutedAgent({
       agentId: m,
       conversationKind: conversation?.kind ?? 'group',
@@ -867,12 +899,6 @@ async function wake(payload: MessageNewEvent): Promise<void> {
   // floor: when an AGENT's message would wake peers, drop the wake for any
   // recipient that is over its activation budget, so a runaway can't burn
   // unbounded cost. Human-driven wakes are NEVER throttled.
-  const authorIsAgent = currentAgents.has(authorId) || Boolean((await pool.query(
-    `SELECT 1 FROM participants
-      WHERE id = $1 AND company_id = $2
-        AND kind = 'agent' AND departed_at IS NULL`,
-    [authorId, conversation.company_id],
-  )).rowCount)
   let recipients = agentRecipients
   if (authorIsAgent) {
     const allowed = await Promise.all(
