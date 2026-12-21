@@ -2714,6 +2714,83 @@ export function registerCodingRoutes(api: Router, auth: {
     return res.json({ engines: resources.engines, agents, resources: resourceCatalog })
   })
 
+  api.post('/execution/claim', async (req: AuthRequest, res: Response) => {
+    const { companyId, computerId } = await auth.requireDevice(req)
+    const rawEngines = Array.isArray(req.body?.engines) ? req.body.engines.filter((value: unknown): value is string => typeof value === 'string') : []
+    const resourceId = `computer:${computerId}`
+    const leaseId = `lease-${randomUUID()}`
+    const claimed = await withOutboxTransaction(async (client) => {
+      const { rows } = await client.query<{
+        id: string; task_id: string; bot_id: string; resource_id: string | null; engine: string | null; model: string | null
+        input_context: unknown; execution_plan: unknown
+      }>(
+        `SELECT s.id, s.task_id, s.bot_id, s.resource_id, s.engine, s.model,
+                s.input_context, t.execution_plan
+           FROM task_segments s
+           JOIN tasks t ON t.id = s.task_id AND t.company_id = s.company_id
+          WHERE s.company_id = $1 AND s.status = 'queued'
+            AND (s.resource_id IS NULL OR s.resource_id = $2)
+            AND (s.engine IS NULL OR s.engine = ANY($3::text[]))
+          ORDER BY (s.resource_id = $2) DESC, s.created_at
+          LIMIT 1 FOR UPDATE SKIP LOCKED`,
+        [companyId, resourceId, rawEngines],
+      )
+      const candidate = rows[0]
+      if (!candidate) return []
+      const updated = await client.query(
+        `UPDATE task_segments
+            SET status = 'claimed', lease_id = $2, lease_expires_at = now() + interval '90 seconds',
+                attempt = attempt + 1, started_at = COALESCE(started_at, now()), updated_at = now()
+          WHERE id = $1 AND status = 'queued'
+          RETURNING *`,
+        [candidate.id, leaseId],
+      )
+      return updated.rows
+    })
+    const segment = claimed[0]
+    if (!segment) return res.status(204).end()
+    return res.json({ ...segment, leaseId })
+  })
+
+  api.post('/execution/segments/:id/heartbeat', async (req: AuthRequest, res: Response) => {
+    const { companyId, computerId } = await auth.requireDevice(req)
+    const leaseId = typeof req.body?.leaseId === 'string' ? req.body.leaseId : ''
+    const { rowCount } = await pool.query(
+      `UPDATE task_segments SET status = 'running', lease_expires_at = now() + interval '90 seconds', updated_at = now()
+        WHERE id = $1 AND company_id = $2 AND lease_id = $3 AND resource_id = $4 AND status IN ('claimed','running')`,
+      [String(req.params.id), companyId, leaseId, `computer:${computerId}`],
+    )
+    if (!rowCount) throw new HttpError(404, 'execution segment lease not found')
+    return res.json({ ok: true })
+  })
+
+  api.post('/execution/segments/:id/result', async (req: AuthRequest, res: Response) => {
+    const { companyId, computerId } = await auth.requireDevice(req)
+    const leaseId = typeof req.body?.leaseId === 'string' ? req.body.leaseId : ''
+    const ok = req.body?.ok === true
+    const { rows: [segment] } = await pool.query<{ task_id: string }>(
+      `UPDATE task_segments
+          SET status = $5, result = $6::jsonb, error = $7, finished_at = now(), lease_expires_at = NULL, updated_at = now()
+        WHERE id = $1 AND company_id = $2 AND lease_id = $3 AND resource_id = $4
+        RETURNING task_id`,
+      [String(req.params.id), companyId, leaseId, `computer:${computerId}`, ok ? 'completed' : 'failed', JSON.stringify(req.body?.result ?? null), ok ? null : String(req.body?.error ?? 'execution failed')],
+    )
+    if (!segment) throw new HttpError(404, 'execution segment lease not found')
+    await pool.query(
+      `UPDATE tasks t
+          SET status = CASE
+            WHEN EXISTS (SELECT 1 FROM task_segments s WHERE s.task_id = t.id AND s.status IN ('queued','claimed','running','waiting')) THEN 'running'
+            WHEN EXISTS (SELECT 1 FROM task_segments s WHERE s.task_id = t.id AND s.status = 'failed') THEN 'failed'
+            ELSE 'completed'
+          END,
+              finished_at = CASE WHEN NOT EXISTS (SELECT 1 FROM task_segments s WHERE s.task_id = t.id AND s.status IN ('queued','claimed','running','waiting')) THEN now() ELSE NULL END,
+              updated_at = now()
+        WHERE t.id = $1 AND t.company_id = $2`,
+      [segment.task_id, companyId],
+    )
+    return res.json({ ok: true, taskId: segment.task_id })
+  })
+
   api.get('/conversations/:id/coding/projects', async (req: AuthRequest, res: Response) => {
     const { companyId } = await auth.requireCompanyRole(req)
     const agentId = await agentForRoom(companyId, String(req.params.id), req.query.agentId)

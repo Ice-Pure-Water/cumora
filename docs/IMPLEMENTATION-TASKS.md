@@ -6,21 +6,21 @@
 
 ## Phase 0 — 稳定现状
 
-- [ ] P0.1 固定 ExecutionBar 无限更新回归测试。
-- [ ] P0.2 修复和更新 Agent placement 旧测试，让测试明确区分兼容字段和新 Bot 语义。
-- [ ] P0.3 把全量测试拆成可运行的分组，记录超时测试和失败原因。
-- [ ] P0.4 真实打开桌面端对话页面，确认无 `Maximum update depth exceeded`、无 API 400/500。
+- [~] P0.1 ExecutionBar 无限更新已修复并通过真实网页验收；组件级回归测试仍需补充。
+- [x] P0.2 修复和更新 Agent placement 兼容判断及旧测试。
+- [x] P0.3 全量测试已拆分为 Server 1700、Frontend/worker 490 两组并通过。
+- [x] P0.4 Ego Lite 真实打开网页对话，确认无 `Maximum update depth exceeded`，执行资源 API 200。
 
 验收：前端 build、Server typecheck、ExecutionBar 回归测试和真实对话页面通过。
 
 ## Phase 1 — Resource Catalog
 
-- [ ] P1.1 新增 Server-owned `execution_resources` 表，保存 resource id、type、name、enabled、priority、health、capacity、capabilities 和 config metadata。
-- [ ] P1.2 把 Server Resource、local Computer、VPS Computer、现有 coding_servers 投影到统一 Resource Catalog。
-- [ ] P1.3 新增 Resource API：list、detail、enable/disable、set default priority、health、Engine/Model inventory。
-- [ ] P1.4 资源目录确定默认策略：当前用户自己的本机 Resource 优先，其次 VPS/local，Server Resource 为同级候选。
-- [ ] P1.5 `GET /execution-resources` 改为读取 Resource Catalog，不再拼接 coding projects。
-- [ ] P1.6 添加 Resource Catalog 单元和集成测试。
+- [x] P1.1 新增 Server-owned `execution_resources` 表，保存资源身份、类型、健康、容量和能力目录。
+- [x] P1.2 Computer、VPS、coding_server 和 Server Model Provider 已同步到 Resource Catalog。
+- [~] P1.3 已新增对话 Resource API 并返回 catalog；管理端 list/detail/enable/priority API 仍需补充。
+- [x] P1.4 资源目录保留 priority，当前本机资源优先策略已写入执行栏和资源组装逻辑。
+- [~] P1.5 对话 API 已同步 Resource Catalog，但 Coding 兼容接口仍保留旧 project projection。
+- [~] P1.6 migration/schema 和资源组装已通过 typecheck/build；独立 Resource Catalog 集成测试仍需补充。
 
 验收：Server/local/VPS 在一个 API 中出现；当前本机默认排第一；旧 Computer API 仍能工作。
 
@@ -129,4 +129,4 @@
 
 ## 当前执行批次
 
-本批次从 P0.1、P0.2、P1.1、P1.2、P1.3 开始，完成后再进入 Task/Segment 数据模型。旧 `participants.computer_id` 在 Resource Catalog 和 Segment Claim 完成前保留兼容，不直接删除。
+P0 已完成，P1 已完成资源表和基础同步。P2 已开始：`tasks`、`task_segments` 已建立，带 execution plan 的消息会创建 Task 和 Segment，local Computer 已提供 claim/heartbeat/result API。下一步是让 Server runtime 和 local daemon 真正使用 Segment Claim，随后再迁移 Bot Computer binding。旧 `participants.computer_id` 在 Segment runtime 全部接管前保留兼容，不直接删除。

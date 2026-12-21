@@ -17,7 +17,7 @@ interface ExecutionEngine {
 
 function firstProfile(agentId: string, engines: ExecutionEngine[]): TaskExecutionProfile {
   const engine = engines[0]
-  return { botId: agentId, resourceId: engine?.computerId ?? engine?.serverId, engine: engine?.id, model: engine?.models[0]?.id }
+  return { botId: agentId, resourceId: engine?.computerId ? `computer:${engine.computerId}` : engine?.serverId ? `server:${engine.serverId}` : undefined, engine: engine?.id, model: engine?.models[0]?.id }
 }
 
 export function ExecutionBar({
@@ -66,7 +66,7 @@ export function ExecutionBar({
   }
   const selectEngine = (botId: string, engineId: string) => {
     const engine = engines.find((entry) => entry.id === engineId)
-    updateProfile(botId, { engine: engineId, resourceId: engine?.computerId ?? engine?.serverId, model: engine?.models[0]?.id })
+    updateProfile(botId, { engine: engineId, resourceId: engine?.computerId ? `computer:${engine.computerId}` : engine?.serverId ? `server:${engine.serverId}` : undefined, model: engine?.models[0]?.id })
   }
 
   if (engines.length === 0 || profiles.length === 0) return null

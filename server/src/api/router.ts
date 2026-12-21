@@ -4710,7 +4710,9 @@ api.post('/conversations/:id/messages', async (req, res) => {
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb)`,
           [
             `segment-${randomUUID()}`, taskId, tenant, profile.botId,
-            profile.resourceId ?? null, profile.engine ?? null, profile.model ?? null,
+            profile.resourceId ?? null,
+            profile.engine?.match(/^computer:[^:]+:(.+)$/)?.[1] ?? profile.engine ?? null,
+            profile.model ?? null,
             JSON.stringify({ sourceMessageId: messageId, conversationId: id }),
           ],
         )
