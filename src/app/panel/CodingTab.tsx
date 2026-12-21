@@ -622,7 +622,6 @@ function CodingLaunchForm({ room, onLaunched }: { room: Conversation; onLaunched
   const t = useT()
   const [engine, setEngine] = useState('')
   const [model, setModel] = useState('')
-  const [prompt, setPrompt] = useState('')
   const [resources, setResources] = useState<{
     byoa: Array<{ key: string; label: string }>
     t3: Array<{ id: string; label: string; projects?: Array<{ key: string; label: string }>; error?: string }>
@@ -646,16 +645,15 @@ function CodingLaunchForm({ room, onLaunched }: { room: Conversation; onLaunched
   const selectedEngine = resources?.engines.find((item) => item.id === engine)
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!engine || !model || !prompt.trim()) return
+    if (!engine || !model) return
     setBusy(true); setError(null)
     try {
       await api.launchCoding(room.id, {
         engine,
         model,
         serverId: selectedEngine?.serverId,
-        prompt: prompt.trim(),
+        computerId: selectedEngine?.computerId,
       })
-      setPrompt('')
       await onLaunched()
       haptic('success')
     } catch (e) { setError(errorMessage(e)); haptic('error') } finally { setBusy(false) }
@@ -665,9 +663,9 @@ function CodingLaunchForm({ room, onLaunched }: { room: Conversation; onLaunched
       <div className="nx-coding-launch__head"><b>{t('coding.launchTitle')}</b><span>{t('coding.launchHint')}</span></div>
       <label className="nx-field"><span className="nx-field__label">{t('coding.launchEngine')}</span><select className="nx-input" value={engine} onChange={(e) => { const next = resources?.engines.find((item) => item.id === e.target.value); setEngine(e.target.value); setModel(next?.models[0]?.id || '') }}>{(resources?.engines ?? []).map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
       <label className="nx-field"><span className="nx-field__label">{t('coding.launchModel')}</span><select className="nx-input nx-mono" value={model} onChange={(e) => setModel(e.target.value)} disabled={!selectedEngine?.models.length}>{(selectedEngine?.models ?? []).map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
-      <label className="nx-field"><span className="nx-field__label">{t('coding.launchPrompt')}</span><textarea className="nx-input nx-coding-launch__prompt" value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder={t('coding.launchPromptPh')} rows={4} /></label>
+      <p className="nx-coding-launch__context">{t('coding.launchContext')}</p>
       {error && <p className="nx-field__error" role="alert">{error}</p>}
-      <button type="submit" className="nx-btn nx-btn--primary" disabled={busy || !engine || !model || !prompt.trim()}>{busy && <Spinner />}{t('coding.launch')}</button>
+      <button type="submit" className="nx-btn nx-btn--primary" disabled={busy || !engine || !model}>{busy && <Spinner />}{t('coding.launch')}</button>
     </form>
   )
 }

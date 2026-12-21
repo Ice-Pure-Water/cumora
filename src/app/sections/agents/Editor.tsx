@@ -506,16 +506,18 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
           <Field label={t('agent.runsOnLabel')} hint={t('agent.runsOnHint')}>
             <Pick label={t('agent.runsOnLabel')} value={computerId} choices={computerChoices} onChange={changeComputer} />
           </Field>
-          {selected && selected.kind !== 'server' && (
+          {selected && (
             <Field label={t('agent.engineLabel')} hint={t('agent.engineHint')}>
               <Pick
                 label={t('agent.engineLabel')}
-                value={engineChoice}
+                value={selected.kind === 'server' && engineChoice === INHERIT_ENGINE ? advertised[0] ?? '' : engineChoice}
                 onChange={changeEngine}
-                choices={[
-                  { key: INHERIT_ENGINE, label: t('agent.engineInherit', { engine: engineLabel(advertised[0]) }) },
-                  ...advertised.map((id) => ({ key: id, label: engineLabel(id) })),
-                ]}
+                choices={selected.kind === 'server'
+                  ? advertised.map((id) => ({ key: id, label: engineLabel(id) }))
+                  : [
+                    { key: INHERIT_ENGINE, label: t('agent.engineInherit', { engine: engineLabel(advertised[0]) }) },
+                    ...advertised.map((id) => ({ key: id, label: engineLabel(id) })),
+                  ]}
               />
             </Field>
           )}

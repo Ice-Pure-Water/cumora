@@ -22,7 +22,10 @@ function fromApi(c: ApiComputer): Computer {
     // the renderer exposes it as the Server resource.
     kind: c.kind === 'cloud' ? 'server' : c.kind,
     status: c.status,
-    availableEngines: c.available_engines ?? [],
+    availableEngines: [...new Set([
+      ...(c.available_engines ?? []),
+      ...(c.detected_engines ?? []).map((engine) => engine.id),
+    ])],
     detectedEngines: c.detected_engines ?? [],
     enginesDetectedAt: c.engines_detected_at ?? null,
     lastSeenAt: c.last_seen_at ?? null,
