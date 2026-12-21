@@ -101,6 +101,7 @@ export interface AgentForm {
   role: string
   systemPrompt: string
   bio: string
+  tools: string
   avatarBg: string
   avatarUrl: string | null
   model: string
@@ -126,6 +127,7 @@ export function isFormDirty(
       || form.role.trim()
       || form.systemPrompt.trim()
       || form.bio.trim()
+      || form.tools?.trim()
       || form.model.trim()
       || form.fastModel.trim()
       || form.providerProfile
@@ -140,6 +142,7 @@ export function isFormDirty(
     || form.role !== (agent.role ?? '')
     || form.systemPrompt !== (agent.systemPrompt ?? '')
     || form.bio !== (agent.bio ?? '')
+    || (form.tools ?? (agent.tools?.length ? agent.tools : ['bash']).join(', ')) !== (agent.tools?.length ? agent.tools : ['bash']).join(', ')
     || form.avatarBg !== agent.avatarBg
     || form.avatarUrl !== (agent.avatarUrl ?? null)
     || form.computerId !== savedComputer
@@ -188,11 +191,14 @@ export function savePlan(
   const pin = byoa && pinned ? pinned : null
   const model = form.model.trim() || null
   const fastModel = form.fastModel.trim() || null
+  const toolsText = form.tools ?? (agent?.tools?.length ? agent.tools : ['bash']).join(', ')
+  const tools = [...new Set(toolsText.split(/[\n,]/).map((tool) => tool.trim()).filter(Boolean))]
   const payload: AgentInput = {
     name: form.name,
     role: form.role,
     systemPrompt: form.systemPrompt,
     bio: form.bio,
+    tools: tools.length > 0 ? tools : ['bash'],
     avatarBg: form.avatarBg,
     model,
     fastModel,

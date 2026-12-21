@@ -111,6 +111,7 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
   const [role, setRole] = useState(agent?.role ?? '')
   const [systemPrompt, setSystemPrompt] = useState(agent?.systemPrompt ?? '')
   const [bio, setBio] = useState(agent?.bio ?? '')
+  const [tools, setTools] = useState(agent?.tools?.join(', ') || 'bash')
   const [avatarBg, setAvatarBg] = useState(agent?.avatarBg ?? PALETTE[0])
   const [avatarUrl, setAvatarUrl] = useState<string | null>(agent?.avatarUrl ?? null)
   const [providerProfile, setProviderProfile] = useState(agent?.providerProfile ?? '')
@@ -138,12 +139,13 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
   }
 
   const isFreeTier = useAuth((s) => s.companies.find((c) => c.id === s.activeCompanyId)?.tier) === 'free'
+  const managedExecutionEnabled = useAuth((s) => s.serverCapabilities?.managedExecution ?? true)
   const computersById = useComputers((s) => s.byId)
   const computers = useMemo(() => Object.values(computersById)
     .sort((a, b) => (a.kind === 'cloud' ? 0 : 1) - (b.kind === 'cloud' ? 0 : 1) || a.name.localeCompare(b.name)), [computersById])
   const cloud = computers.find((c) => c.kind === 'cloud')
   const firstByoa = computers.find((c) => c.kind !== 'cloud')
-  const defaultComputerId = isFreeTier ? firstByoa?.id : cloud?.id
+  const defaultComputerId = managedExecutionEnabled && !isFreeTier ? cloud?.id : firstByoa?.id
   const [computerId, setComputerId] = useState(agent?.computerId ?? defaultComputerId ?? '')
   const [engineChoice, setEngineChoice] = useState(() => initialEngineChoice(agent, agent?.computerId ? computersById[agent.computerId] : undefined))
   const engineTouched = useRef(false)
@@ -181,10 +183,10 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
           : null
 
   const dirty = useMemo(() => isFormDirty(agent, {
-    name, role, systemPrompt, bio, avatarBg, avatarUrl, model, fastModel, providerProfile, engineChoice, computerId,
+    name, role, systemPrompt, bio, tools, avatarBg, avatarUrl, model, fastModel, providerProfile, engineChoice, computerId,
     nativeFastMode,
   }, computersById, defaultComputerId), [
-    agent, name, role, systemPrompt, bio, avatarBg, avatarUrl, model, fastModel, providerProfile, engineChoice, computerId,
+    agent, name, role, systemPrompt, bio, tools, avatarBg, avatarUrl, model, fastModel, providerProfile, engineChoice, computerId,
     nativeFastMode, computersById, defaultComputerId,
   ])
 
@@ -205,10 +207,16 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
     if (host) setEngineChoice(initialEngineChoice(agent, host))
   }, [agent, computersById])
   useEffect(() => {
+    if (!managedExecutionEnabled && selected?.kind === 'cloud') {
+      setComputerId(firstByoa?.id ?? '')
+      setEngineChoice(INHERIT_ENGINE)
+      clearModelPins()
+      return
+    }
     if (computerId || !defaultComputerId) return
     setComputerId(defaultComputerId)
     setEngineChoice(INHERIT_ENGINE)
-  }, [defaultComputerId, computerId])
+  }, [managedExecutionEnabled, selected?.kind, firstByoa?.id, defaultComputerId, computerId])
   useEffect(() => {
     setRepair({ code: null, error: null })
     if (!offline || !selected) return
@@ -289,7 +297,7 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
     setBusy(true)
     try {
       const plan = savePlan(agent, {
-        name, role, systemPrompt, bio, avatarBg, avatarUrl, model, fastModel, providerProfile, engineChoice, computerId,
+        name, role, systemPrompt, bio, tools, avatarBg, avatarUrl, model, fastModel, providerProfile, engineChoice, computerId,
         nativeFastMode: showFastMode && fastModeSupported && nativeFastMode,
       }, computersById, cloud?.id, requestId)
       const rejected = (engine: EngineId) => new Error(t('agent.enginePinRejected', { engine: engineLabel(engine) }))
@@ -363,7 +371,8 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
   } as Participant
   const hostIcon = (kind: string) => (kind === 'cloud' ? <ICloud /> : kind === 'vps' ? <IServer /> : <IComputer />)
   const computerChoices: Choice[] = [
-    ...computers.filter((c) => !(isFreeTier && c.kind === 'cloud')).map((c) => ({
+    { key: '', icon: <IComputer />, label: t('agent.runsOnUnassigned') },
+    ...computers.filter((c) => !(isFreeTier && c.kind === 'cloud') && (managedExecutionEnabled || c.kind !== 'cloud')).map((c) => ({
       key: c.id,
       icon: hostIcon(c.kind),
       label: c.kind !== 'cloud' && c.status !== 'online' ? `${c.name} ${t('agent.offlineSuffix')}` : c.name,
@@ -476,6 +485,15 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
             value={bio}
             placeholder={t('agent.bioPh')}
             onChange={(e) => edit(setBio)(e.target.value)}
+          />
+        </Field>
+        <Field label={t('agent.toolsLabel')} hint={t('agent.toolsHint')}>
+          <input
+            className="nx-input nx-mono"
+            aria-label={t('agent.toolsLabel')}
+            value={tools}
+            placeholder="bash, files, browser"
+            onChange={(e) => edit(setTools)(e.target.value)}
           />
         </Field>
         <div className="nx-agents-two">

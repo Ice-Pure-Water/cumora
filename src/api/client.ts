@@ -649,6 +649,11 @@ export interface ServerCapabilities {
    *  Driven by EMAIL_DOMAIN being set on the server. The invite modal
    *  hides the "Email this invite" checkbox when false. */
   invitationEmail: boolean
+  /** Whether agents may run on the managed Cumora Cloud Computer. */
+  managedExecution?: boolean
+  /** True for a single Server scope used by self-hosted deployments. */
+  singleServerMode?: boolean
+  serverName?: string
 }
 
 export type ApiInvitationStatus = 'active' | 'revoked' | 'expired' | 'consumed'

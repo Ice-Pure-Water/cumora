@@ -55,9 +55,22 @@ export async function initializeSelfHostedServer(): Promise<void> {
       `UPDATE app_settings
           SET value = jsonb_set(value, '{managedExecutionEnabled}', 'false'::jsonb),
               updated_at = NOW(), updated_by = 'selfhost-bootstrap'
-        WHERE key = $1 AND updated_by = 'migration-0015'`,
+        WHERE key = $1 AND updated_by IN ('migration-0015', 'migration-0023')`,
       [SETTING_KEY],
     )
+    if ((migrated.rowCount ?? 0) > 0) {
+      // A self-host bootstrap that turns managed execution off must release
+      // starter Bots from the synthetic cloud Computer. They remain valid
+      // roster entries and can be assigned to a paired local/VPS Computer.
+      await client.query(
+        `UPDATE participants p
+            SET computer_id = NULL, engine = NULL, engine_inherit = TRUE
+          WHERE p.kind = 'agent'
+            AND p.computer_id IN (
+              SELECT c.id FROM computers c WHERE c.company_id = p.company_id AND c.kind = 'cloud'
+            )`,
+      )
+    }
     await client.query('COMMIT')
     console.log(`[selfhost] single Server mode ready${companies[0] ? ` (${companies[0].id})` : ' (awaiting the first Owner)'}`)
     if ((seeded.rowCount ?? 0) > 0 || (migrated.rowCount ?? 0) > 0) {
