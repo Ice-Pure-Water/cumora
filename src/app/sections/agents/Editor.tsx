@@ -112,6 +112,7 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
   const [whoCanAsk, setWhoCanAsk] = useState(agent?.whoCanAsk ?? 'everyone')
   const [maxConcurrentSegments, setMaxConcurrentSegments] = useState(String(agent?.maxConcurrentSegments ?? 4))
   const [quietPolicy, setQuietPolicy] = useState(agent?.quietPolicy ?? 'normal')
+  const [mcpServers, setMcpServers] = useState<NonNullable<import("@/api/client").AgentInput["mcpServers"]>>(agent?.mcpServers ?? [])
   const [avatarBg, setAvatarBg] = useState(agent?.avatarBg ?? PALETTE[0])
   const [avatarUrl, setAvatarUrl] = useState<string | null>(agent?.avatarUrl ?? null)
   const [providerProfile, setProviderProfile] = useState(agent?.providerProfile ?? '')
@@ -202,10 +203,10 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
           : null
 
   const dirty = useMemo(() => isFormDirty(agent, {
-    name, role, systemPrompt, bio, tools, skills, whoCanAsk, maxConcurrentSegments, quietPolicy, avatarBg, avatarUrl, model, fastModel, providerProfile, engineChoice, computerId,
+    name, role, systemPrompt, bio, tools, skills, whoCanAsk, maxConcurrentSegments, quietPolicy, mcpServers, avatarBg, avatarUrl, model, fastModel, providerProfile, engineChoice, computerId,
     nativeFastMode,
   }, computersById, defaultComputerId), [
-    agent, name, role, systemPrompt, bio, tools, skills, whoCanAsk, maxConcurrentSegments, quietPolicy, avatarBg, avatarUrl, model, fastModel, providerProfile, engineChoice, computerId,
+    agent, name, role, systemPrompt, bio, tools, skills, whoCanAsk, maxConcurrentSegments, quietPolicy, mcpServers, avatarBg, avatarUrl, model, fastModel, providerProfile, engineChoice, computerId,
     nativeFastMode, computersById, defaultComputerId,
   ])
 
@@ -300,7 +301,7 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
     setBusy(true)
     try {
       const plan = savePlan(agent, {
-        name, role, systemPrompt, bio, tools, skills, whoCanAsk, maxConcurrentSegments, quietPolicy, avatarBg, avatarUrl, model, fastModel, providerProfile, engineChoice, computerId,
+        name, role, systemPrompt, bio, tools, skills, whoCanAsk, maxConcurrentSegments, quietPolicy, mcpServers, avatarBg, avatarUrl, model, fastModel, providerProfile, engineChoice, computerId,
         nativeFastMode: showFastMode && fastModeSupported && nativeFastMode,
       }, computersById, undefined, requestId)
       const rejected = (engine: EngineId) => new Error(t('agent.enginePinRejected', { engine: engineLabel(engine) }))
@@ -529,6 +530,120 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
               { key: 'paused', label: t('agent.quietPolicyPaused') },
             ]}
           />
+        </Field>
+        <Field label={t('agent.mcpServersLabel')} hint={t('agent.mcpServersHint')}>
+          <div className="nx-agents-mcp">
+            {mcpServers.map((server, index) => {
+              const transport = server.transport === 'stdio' ? 'stdio' : 'http'
+              const setName = (value: string) => {
+                const next = [...mcpServers]
+                next[index] = { ...server, name: value }
+                setMcpServers(next)
+              }
+              const setUrl = (value: string) => {
+                const next = [...mcpServers]
+                next[index] = { ...server, url: value }
+                setMcpServers(next)
+              }
+              const setCommand = (value: string) => {
+                const next = [...mcpServers]
+                next[index] = { ...server, command: value }
+                setMcpServers(next)
+              }
+              const setArgs = (value: string) => {
+                const next = [...mcpServers]
+                next[index] = { ...server, args: value.split(/\s+/).filter(Boolean) }
+                setMcpServers(next)
+              }
+              const toggle = () => {
+                const next = [...mcpServers]
+                next[index] = { ...server, enabled: server.enabled === false }
+                setMcpServers(next)
+              }
+              const remove = () => setMcpServers(mcpServers.filter((_, i) => i !== index))
+              const secrets = transport === 'http' ? (server.headerNames as string[] | undefined) : (server.envNames as string[] | undefined)
+              return (
+                <div key={String(server.id)} className="nx-agents-mcp__row">
+                  <div className="nx-agents-two">
+                    <input
+                      className="nx-input"
+                      aria-label={t('agent.mcpServersName')}
+                      placeholder={t('agent.mcpServersName')}
+                      value={typeof server.name === 'string' ? server.name : ''}
+                      onChange={(e) => setName(e.target.value)}
+                    />
+                    <select
+                      className="nx-input"
+                      aria-label={t('agent.mcpServersTransport')}
+                      value={transport}
+                      onChange={(e) => setMcpServers(mcpServers.map((entry, i) => i === index
+                        ? { ...entry, transport: e.target.value as 'http' | 'stdio', ...(e.target.value === 'http' ? { url: '', command: undefined, args: undefined } : { command: '', args: [], url: undefined }) }
+                        : entry))}
+                    >
+                      <option value="http">HTTP</option>
+                      <option value="stdio">stdio</option>
+                    </select>
+                  </div>
+                  {transport === 'http' ? (
+                    <input
+                      className="nx-input nx-mono"
+                      aria-label={t('agent.mcpServersUrl')}
+                      placeholder="https://mcp.example.com"
+                      value={typeof server.url === 'string' ? server.url : ''}
+                      onChange={(e) => setUrl(e.target.value)}
+                    />
+                  ) : (
+                    <>
+                      <input
+                        className="nx-input nx-mono"
+                        aria-label={t('agent.mcpServersCommand')}
+                        placeholder="/usr/local/bin/mcp-server"
+                        value={typeof server.command === 'string' ? server.command : ''}
+                        onChange={(e) => setCommand(e.target.value)}
+                      />
+                      <input
+                        className="nx-input nx-mono"
+                        aria-label={t('agent.mcpServersArgs')}
+                        placeholder="--config /etc/mcp.json"
+                        value={Array.isArray(server.args) ? server.args.join(' ') : ''}
+                        onChange={(e) => setArgs(e.target.value)}
+                      />
+                    </>
+                  )}
+                  <div className="nx-agents-mcp__row-foot">
+                    <label className="nx-agents-check">
+                      <input type="checkbox" checked={server.enabled !== false} onChange={toggle} />
+                      <span className="nx-agents-check__text">{t('agent.mcpServersEnabled')}</span>
+                    </label>
+                    {secrets && secrets.length > 0 && <span className="nx-agents-hint nx-mono">{secrets.join(', ')}</span>}
+                    <button type="button" className="nx-btn nx-btn--sm nx-btn--outline" onClick={remove}>
+                      {t('agent.mcpServersRemove')}
+                    </button>
+                  </div>
+                </div>
+              )
+            })}
+            <div className="nx-agents-mcp__add">
+              <button
+                type="button"
+                className="nx-btn nx-btn--sm"
+                onClick={() => setMcpServers([...mcpServers, {
+                  id: `mcp-${Date.now().toString(36)}`, name: '', transport: 'http', url: '', enabled: true,
+                }])}
+              >
+                + HTTP
+              </button>
+              <button
+                type="button"
+                className="nx-btn nx-btn--sm"
+                onClick={() => setMcpServers([...mcpServers, {
+                  id: `mcp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, name: '', transport: 'stdio', command: '', args: [], enabled: true,
+                }])}
+              >
+                + stdio
+              </button>
+            </div>
+          </div>
         </Field>
         <Field label={t('agent.engineLabel')} hint={t('agent.enginePreferenceHint')}>
           <Pick

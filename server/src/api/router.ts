@@ -10,6 +10,7 @@
  */
 import { Router, json, type Request, type Response, type NextFunction } from 'express'
 import { isProviderProfileId } from '../agents/computer/provider-profiles.js'
+import { normalizeBotMcpServers, publicBotMcpServers } from '../agents/mcp.js'
 import { InvalidModelIdError, parseModelId } from '../agents/computer/model-id.js'
 import type { PoolClient } from 'pg'
 import {
@@ -2715,6 +2716,7 @@ api.get('/participants', async (req, res) => {
     skills: string[] | null; whoCanAsk: { mode?: string; allow?: string[] } | null
     maxConcurrentSegments: number | null
     quietPolicy: string | null
+    mcpServersRaw?: unknown
   }>(
     `SELECT p.id, p.kind, p.name, p.role, p.initial,
             p.avatar_bg AS "avatarBg", p.avatar_url AS "avatarUrl",
@@ -2726,6 +2728,7 @@ api.get('/participants', async (req, res) => {
             COALESCE(p.who_can_ask, '{"mode":"everyone"}'::jsonb) AS "whoCanAsk",
             p.max_concurrent_segments AS "maxConcurrentSegments",
             p.quiet_policy AS "quietPolicy",
+            p.mcp_servers AS "mcpServersRaw",
             -- Email resolution differs by kind:
             --  - agents carry their own minted address on participants.email
             --  - humans don't have one there; surface their real auth email
@@ -2759,13 +2762,15 @@ api.get('/participants', async (req, res) => {
   // address that WILL be used.
   const { computeAgentAddress } = await import('../email.js')
   const finalRows = rows.map((r) => {
-    if (r.email || r.kind !== 'agent' || !r.companySlug) {
-      const { companySlug: _drop, ...rest } = r
-      return rest
+    const { mcpServersRaw, ...base } = r
+    const mcpServers = publicBotMcpServers(mcpServersRaw)
+    if (base.email || base.kind !== 'agent' || !base.companySlug) {
+      const { companySlug: _drop, ...rest } = base
+      return { ...rest, mcpServers }
     }
-    const computed = computeAgentAddress(r.id, r.companySlug)
-    const { companySlug: _drop, ...rest } = r
-    return { ...rest, email: computed }
+    const computed = computeAgentAddress(base.id, base.companySlug)
+    const { companySlug: _drop, ...rest } = base
+    return { ...rest, email: computed, mcpServers }
   })
   res.json(finalRows)
 })
@@ -3167,6 +3172,7 @@ interface AgentBody {
   whoCanAsk?: unknown
   maxConcurrentSegments?: unknown
   quietPolicy?: unknown
+  mcpServers?: unknown
 }
 function readAgentBody(b: AgentBody): {
   id?: string; name?: string; role?: string
@@ -3186,6 +3192,7 @@ function readAgentBody(b: AgentBody): {
   whoCanAsk?: string | null
   maxConcurrentSegments?: number | null
   quietPolicy?: string
+  mcpServers?: unknown
 } {
   const out: Record<string, unknown> = {}
   if (b.nativeFastMode !== undefined) {
@@ -3222,6 +3229,7 @@ function readAgentBody(b: AgentBody): {
   if (typeof b.whoCanAsk === 'string' && ['everyone', 'admins', 'owner'].includes(b.whoCanAsk)) out.whoCanAsk = b.whoCanAsk
   if (typeof b.maxConcurrentSegments === 'number' && Number.isInteger(b.maxConcurrentSegments) && b.maxConcurrentSegments >= 1 && b.maxConcurrentSegments <= 16) out.maxConcurrentSegments = b.maxConcurrentSegments
   if (typeof b.quietPolicy === 'string' && ['normal', 'quiet', 'paused'].includes(b.quietPolicy)) out.quietPolicy = b.quietPolicy
+  if (b.mcpServers !== undefined) out.mcpServers = b.mcpServers
   return out as ReturnType<typeof readAgentBody>
 }
 
@@ -3257,6 +3265,10 @@ api.post('/agents', async (req, res) => {
     await assertCloudModelCombination(data.model, 'cloud')
   }
   let creation: Awaited<ReturnType<typeof createAgentRecord>>
+  const normalizedMcp = data.mcpServers === undefined
+    ? undefined
+    : normalizeBotMcpServers(data.mcpServers)
+  if (normalizedMcp === null) { res.status(400).json({ error: 'invalid mcpServers' }); return }
   try {
     creation = await createAgentRecord({
       companyId: tenant,
@@ -3277,6 +3289,7 @@ api.post('/agents', async (req, res) => {
       whoCanAsk: data.whoCanAsk ?? undefined,
       maxConcurrentSegments: data.maxConcurrentSegments ?? undefined,
       quietPolicy: data.quietPolicy ?? undefined,
+      mcpServers: normalizedMcp ?? undefined,
       computerId,
       engine,
       inherit,
@@ -3369,8 +3382,8 @@ api.put('/agents/:id', async (req, res) => {
   // every member talks to. Gate to owner/admin — same bar as creation.
   const { companyId: tenant } = await requireCompanyRole(req)
   const id = req.params.id
-  const { rows: existing } = await pool.query<{ kind: string; computerId: string | null; computerKind: string | null }>(
-    `SELECT p.kind, p.computer_id AS "computerId", c.kind AS "computerKind"
+  const { rows: existing } = await pool.query<{ kind: string; computerId: string | null; computerKind: string | null; mcpServers: unknown }>(
+    `SELECT p.kind, p.computer_id AS "computerId", c.kind AS "computerKind", p.mcp_servers AS "mcpServers"
        FROM participants p
        LEFT JOIN computers c ON c.id = p.computer_id AND c.company_id = p.company_id
       WHERE p.id = $1 AND p.company_id = $2`,
@@ -3405,6 +3418,11 @@ api.put('/agents/:id', async (req, res) => {
   if (data.whoCanAsk !== undefined)    push('who_can_ask', JSON.stringify({ mode: data.whoCanAsk ?? 'everyone' }))
   if (data.maxConcurrentSegments !== undefined) push('max_concurrent_segments', data.maxConcurrentSegments)
   if (data.quietPolicy !== undefined)   push('quiet_policy', data.quietPolicy)
+  if (data.mcpServers !== undefined) {
+    const normalized = normalizeBotMcpServers(data.mcpServers, existing[0].mcpServers)
+    if (normalized === null) throw new HttpError(400, 'invalid mcpServers')
+    push('mcp_servers', JSON.stringify(normalized))
+  }
   if (sets.length === 0) { res.status(400).json({ error: 'nothing to update' }); return }
   params.push(id, tenant)
   await pool.query(

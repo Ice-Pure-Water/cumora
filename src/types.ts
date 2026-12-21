@@ -137,6 +137,18 @@ export interface Participant {
   maxConcurrentSegments?: number
   /** Bot-level wake policy: 'normal' | 'quiet' | 'paused'. */
   quietPolicy?: string
+  /** Bot-owned MCP servers (public projection; secrets masked). */
+  mcpServers?: Array<{
+    id: string
+    name: string
+    transport: 'http' | 'stdio'
+    url?: string
+    command?: string
+    args?: string[]
+    headerNames?: string[]
+    envNames?: string[]
+    enabled: boolean
+  }>
   /** id of the Computer this agent runs on (null/undefined = Cumora Cloud) */
   computerId?: string | null
   /** engine the agent's host runs it on ('managed' for cloud agents) */

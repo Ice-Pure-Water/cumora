@@ -337,6 +337,7 @@ export async function buildSystemPrompt(personaId: string): Promise<string | nul
     readWorkspaceFile(persona.id, 'IDENTITY.md'),
     readWorkspaceFile(persona.id, 'SOUL.md'),
   ])
+  const mcpTools = await readBotMcpSummary(persona.id)
   const selfDefinition = [
     identity ? `## YOUR IDENTITY (from your workspace's IDENTITY.md — edit it via \`edit_file\` to evolve)\n\n${identity.trim()}` : null,
     soul ? `## YOUR SOUL (from your workspace's SOUL.md — your voice, values, how you think)\n\n${soul.trim()}` : null,
@@ -350,7 +351,31 @@ export async function buildSystemPrompt(personaId: string): Promise<string | nul
     GLOBAL_RULES.trim(),
     '',
     rosterSection(team, persona.id),
+    ...(mcpTools ? ['', mcpTools] : []),
   ].join('\n')
+}
+
+async function readBotMcpSummary(agentId: string): Promise<string | null> {
+  const { rows } = await pool.query<{ mcp_servers: unknown }>(
+    `SELECT mcp_servers FROM participants WHERE id = $1 LIMIT 1`,
+    [agentId],
+  )
+  const raw = rows[0]?.mcp_servers
+  if (!Array.isArray(raw) || raw.length === 0) return null
+  const lines: string[] = []
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue
+    const server = entry as { name?: unknown; transport?: unknown; url?: unknown; command?: unknown; enabled?: unknown }
+    if (server.enabled === false) continue
+    if (typeof server.name !== 'string' || !server.name.trim()) continue
+    if (server.transport === 'http' && typeof server.url === 'string') {
+      lines.push(`- ${server.name.trim()} (MCP HTTP: ${server.url})`)
+    } else if (server.transport === 'stdio' && typeof server.command === 'string') {
+      lines.push(`- ${server.name.trim()} (MCP stdio: ${server.command})`)
+    }
+  }
+  if (lines.length === 0) return null
+  return ['Bot-owned MCP tools you can use:', ...lines].join('\n')
 }
 
 async function readWorkspaceFile(agentId: string, path: string): Promise<string | null> {

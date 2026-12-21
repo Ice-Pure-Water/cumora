@@ -37,6 +37,7 @@ export interface CreateAgentRecordInput {
   whoCanAsk?: string
   maxConcurrentSegments?: number
   quietPolicy?: string
+  mcpServers?: unknown
   computerId?: string | null
   engine?: string
   inherit?: boolean
@@ -213,16 +214,17 @@ export async function createAgentRecord(
     const whoCanAsk = JSON.stringify({ mode: input.whoCanAsk ?? 'everyone' })
     const maxConcurrentSegments = input.maxConcurrentSegments ?? 4
     const quietPolicy = input.quietPolicy === 'quiet' || input.quietPolicy === 'paused' ? input.quietPolicy : 'normal'
+    const mcpServers = input.mcpServers ?? []
     for (const agentId of candidateAgentIds(input.name)) {
       const initial = input.initial || input.name.charAt(0).toUpperCase()
       const avatarBg = input.avatarBg || defaultAvatarBg(agentId)
       const { rows } = await client.query<{ id: string }>(
         `INSERT INTO participants
-           (id, kind, name, role, initial, avatar_bg, status, bio, tools, skills, who_can_ask, max_concurrent_segments, quiet_policy,
+           (id, kind, name, role, initial, avatar_bg, status, bio, tools, skills, who_can_ask, max_concurrent_segments, quiet_policy, mcp_servers,
             system_prompt, model, fast_model, company_id, computer_id, engine,
             engine_inherit, creation_request_id, creation_request_hash, provider_profile, native_fast_mode)
          VALUES
-           ($1, 'agent', $2, $3, $4, $5, 'avail', $6, $7::jsonb, $19::jsonb, $20::jsonb, $21, $22,
+           ($1, 'agent', $2, $3, $4, $5, 'avail', $6, $7::jsonb, $19::jsonb, $20::jsonb, $21, $22, $23::jsonb,
             $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
          ON CONFLICT DO NOTHING
          RETURNING id`,
@@ -232,7 +234,7 @@ export async function createAgentRecord(
           input.fastModel ?? null, input.companyId, computerId,
           placement?.engine ?? null, placement?.inherit ?? true,
           requestId, requestHash, input.providerProfile ?? null, input.nativeFastMode ?? false,
-          JSON.stringify(skills), whoCanAsk, maxConcurrentSegments, quietPolicy,
+          JSON.stringify(skills), whoCanAsk, maxConcurrentSegments, quietPolicy, JSON.stringify(mcpServers),
         ],
       )
       if (rows[0]) {

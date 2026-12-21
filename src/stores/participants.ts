@@ -74,6 +74,7 @@ function fromApi(p: ApiParticipant): Participant {
     whoCanAsk: p.whoCanAsk ?? 'everyone',
     maxConcurrentSegments: p.maxConcurrentSegments ?? 4,
     quietPolicy: p.quietPolicy ?? 'normal',
+    mcpServers: p.mcpServers ?? [],
     email: p.email ?? null,
     departedAt: p.departedAt ?? null,
     computerId: p.computerId ?? null,

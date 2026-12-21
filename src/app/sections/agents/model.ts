@@ -113,6 +113,8 @@ export interface AgentForm {
   /** Maximum active Task Segments this Bot may run concurrently. */
   maxConcurrentSegments: string
   quietPolicy: string
+  /** Bot-owned MCP servers; secrets handled with keep/value semantics. */
+  mcpServers: NonNullable<AgentInput['mcpServers']>
   avatarBg: string
   avatarUrl: string | null
   model: string
@@ -159,6 +161,7 @@ export function isFormDirty(
     || (form.whoCanAsk ?? 'everyone') !== (agent.whoCanAsk ?? 'everyone')
     || (form.maxConcurrentSegments ?? '4') !== String(agent.maxConcurrentSegments ?? 4)
     || (form.quietPolicy ?? 'normal') !== (agent.quietPolicy ?? 'normal')
+    || JSON.stringify(form.mcpServers ?? []) !== JSON.stringify(agent.mcpServers ?? [])
     || form.avatarBg !== agent.avatarBg
     || form.avatarUrl !== (agent.avatarUrl ?? null)
     || form.computerId !== savedComputer
@@ -215,6 +218,7 @@ export function savePlan(
   const parsedMaxSegments = Number.parseInt(form.maxConcurrentSegments ?? '', 10)
   const maxConcurrentSegments = Number.isInteger(parsedMaxSegments) && parsedMaxSegments >= 1 && parsedMaxSegments <= 16 ? parsedMaxSegments : 4
   const quietPolicy = form.quietPolicy === 'quiet' || form.quietPolicy === 'paused' ? form.quietPolicy : 'normal'
+  const mcpServers = Array.isArray(form.mcpServers) ? form.mcpServers : []
   const payload: AgentInput = {
     name: form.name,
     role: form.role,
@@ -225,6 +229,7 @@ export function savePlan(
     whoCanAsk,
     maxConcurrentSegments,
     quietPolicy,
+    mcpServers,
     avatarBg: form.avatarBg,
     model,
     fastModel,

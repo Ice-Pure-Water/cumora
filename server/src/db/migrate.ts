@@ -86,6 +86,7 @@ import { CODING_TASK_LINK_SQL, codingTaskLinkChecksum } from './migrations/0030-
 import { PARTICIPANT_CAPABILITIES_SQL, participantCapabilitiesChecksum } from './migrations/0031-participant-capabilities.js'
 import { BOT_CONCURRENCY_SQL, botConcurrencyChecksum } from './migrations/0032-bot-concurrency.js'
 import { BOT_QUIET_POLICY_SQL, botQuietPolicyChecksum } from './migrations/0033-bot-quiet-policy.js'
+import { BOT_MCP_SERVERS_SQL, botMcpServersChecksum } from './migrations/0034-bot-mcp-servers.js'
 
 /** Frozen data backfill embedded in migration 0001. Exported so its behavior
  * can be exercised against PostgreSQL without replaying the whole migration. */
@@ -2809,6 +2810,12 @@ const VERSIONED_MIGRATIONS: readonly VersionedMigration[] = [
     sourceChecksum: botQuietPolicyChecksum(),
     transactional: true,
     up: async (client) => { await client.query(BOT_QUIET_POLICY_SQL) },
+  },
+  {
+    ...SCHEMA_MIGRATIONS[33],
+    sourceChecksum: botMcpServersChecksum(),
+    transactional: true,
+    up: async (client) => { await client.query(BOT_MCP_SERVERS_SQL) },
   },
 ]
 

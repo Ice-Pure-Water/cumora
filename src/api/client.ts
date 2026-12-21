@@ -273,6 +273,17 @@ export interface ApiParticipant {
   whoCanAsk?: string
   maxConcurrentSegments?: number
   quietPolicy?: string
+  mcpServers?: Array<{
+    id: string
+    name: string
+    transport: 'http' | 'stdio'
+    url?: string
+    command?: string
+    args?: string[]
+    headerNames?: string[]
+    envNames?: string[]
+    enabled: boolean
+  }>
 }
 
 /** A Computer (agent host) as returned by GET /api/computers. */
@@ -381,6 +392,19 @@ export interface AgentInput {
   maxConcurrentSegments?: number
   /** Bot-level wake policy: 'normal' | 'quiet' | 'paused'. */
   quietPolicy?: string
+  mcpServers?: Array<{
+    id: string
+    name: string
+    transport: 'http' | 'stdio'
+    url?: string
+    command?: string
+    args?: string[]
+    headerNames?: string[]
+    envNames?: string[]
+    enabled: boolean
+    headers?: Array<{ key: string; value?: string; keep?: true }>
+    env?: Array<{ key: string; value?: string; keep?: true }>
+  }>
   tools?: string[]
 }
 

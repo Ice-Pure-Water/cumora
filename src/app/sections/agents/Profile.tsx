@@ -164,6 +164,19 @@ function ProfileOverview({ p, admin, actions }: { p: Participant; admin: boolean
           </div>
         </Block>
       )}
+      {isAgent && p.mcpServers && p.mcpServers.length > 0 && (
+        <Block title={t('agent.mcpServersLabel')}>
+          <div className="nx-rows">
+            {p.mcpServers.map((server) => (
+              <Row key={server.id} label={server.name || server.id}>
+                <span className="nx-mono">
+                  {server.transport === 'http' ? server.url : [server.command, ...(server.args ?? [])].filter(Boolean).join(' ')}
+                </span>
+              </Row>
+            ))}
+          </div>
+        </Block>
+      )}
       {isAgent && (
         <Block title={t('agent.whoCanAskLabel')}>
           <div className="nx-rows">
