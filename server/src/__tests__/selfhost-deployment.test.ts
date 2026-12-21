@@ -55,7 +55,9 @@ test('the shared Server image runs non-root with writable upload ownership', asy
 test('production startup rejects the public development runtime secret', () => {
   const entry = "import('./server/src/env.ts')"
   const baseEnv: NodeJS.ProcessEnv = { ...process.env, NODE_ENV: 'production' }
-  delete baseEnv.AGENT_RUNTIME_SECRET
+  // Keep the key present but empty so dotenv cannot repopulate the repository's
+  // local development secret during this child process.
+  baseEnv.AGENT_RUNTIME_SECRET = ''
   const rejected = spawnSync(process.execPath, ['--import', 'tsx', '-e', entry], {
     cwd: root,
     env: baseEnv,

@@ -1685,7 +1685,7 @@ export const api = {
     http<{ ok: boolean }>(`/documents/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   /* ============== Coding Machines ============== */
   listExecutionResources: (conversationId: string) =>
-    http<{ engines: Array<{ id: string; label: string; resource: 'server' | 'local'; computerId?: string; serverId?: string; models: Array<{ id: string; label: string }> }>; agents: Array<{ id: string; name: string; role?: string | null }> }>(
+    http<{ engines: Array<{ id: string; label: string; resource: 'server' | 'local'; computerId?: string; serverId?: string; models: Array<{ id: string; label: string }> }>; agents: Array<{ id: string; name: string; role?: string | null }>; resources?: Array<{ id: string; kind: 'server' | 'local' | 'vps'; name: string; enabled: boolean; priority: number; health: string; capabilities: Record<string, unknown> }> }>(
       `/conversations/${encodeURIComponent(conversationId)}/execution-resources`),
   listCodingSessions: (conversationId: string) =>
     http<{ sessions: CodingSession[] }>(`/conversations/${encodeURIComponent(conversationId)}/coding`),

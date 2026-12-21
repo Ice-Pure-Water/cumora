@@ -1613,6 +1613,67 @@ export function parseCodingCli(parsed: ParsedArgs): CodingCommand {
   throw new HttpError(400, CODING_USAGE)
 }
 
+async function syncExecutionResourceCatalog(companyId: string): Promise<void> {
+  const { rows: computers } = await pool.query<{
+    id: string; kind: 'cloud' | 'local' | 'vps'; owner_user_id: string | null; name: string; status: string
+    available_engines: string[] | null; detected_engines: unknown; last_seen_at: Date | null
+  }>(
+    `SELECT id, kind, owner_user_id, name, status, available_engines, detected_engines, last_seen_at
+       FROM computers
+      WHERE company_id = $1 AND revoked_at IS NULL`,
+    [companyId],
+  )
+  for (const computer of computers) {
+    const detected = sanitizeDetectedEngines(computer.detected_engines, computer.available_engines ?? [])
+    const kind = computer.kind === 'cloud' ? 'server' : computer.kind
+    const capabilities = {
+      engines: [...new Set([...(computer.available_engines ?? []), ...detected.map((entry) => entry.id)])],
+      models: detected.flatMap((entry) => entry.modelCatalog?.models.map((model) => model.id) ?? []),
+    }
+    await pool.query(
+      `INSERT INTO execution_resources
+         (id, company_id, kind, source, source_id, owner_user_id, name, health, capabilities, last_seen_at, updated_at)
+       VALUES ($1,$2,$3,'computer',$4,$5,$6,$7,$8::jsonb,$9,now())
+       ON CONFLICT (company_id, source, source_id) DO UPDATE SET
+         kind = EXCLUDED.kind, owner_user_id = EXCLUDED.owner_user_id, name = EXCLUDED.name,
+         health = EXCLUDED.health, capabilities = EXCLUDED.capabilities,
+         last_seen_at = EXCLUDED.last_seen_at, updated_at = now()`,
+      [
+        `computer:${computer.id}`, companyId, kind, computer.id, computer.owner_user_id, computer.name,
+        computer.status === 'online' ? 'online' : computer.status === 'busy' ? 'busy' : 'offline',
+        JSON.stringify(capabilities), computer.last_seen_at,
+      ],
+    )
+  }
+  const { rows: servers } = await pool.query<Server>(
+    'SELECT * FROM coding_servers WHERE company_id = $1 ORDER BY label LIMIT 10',
+    [companyId],
+  )
+  for (const server of servers) {
+    await pool.query(
+      `INSERT INTO execution_resources
+         (id, company_id, kind, source, source_id, name, health, capabilities, updated_at)
+       VALUES ($1,$2,'server','coding_server',$3,$4,'unknown','{}'::jsonb,now())
+       ON CONFLICT (company_id, source, source_id) DO UPDATE SET name = EXCLUDED.name, updated_at = now()`,
+      [`server:${server.id}`, companyId, server.id, server.label],
+    )
+  }
+  const directory = await publicModelDirectory()
+  if (directory.configured) {
+    await pool.query(
+      `INSERT INTO execution_resources
+         (id, company_id, kind, source, source_id, name, health, capabilities, updated_at)
+       VALUES ($1,$2,'server','server','managed',$3,'online',$4::jsonb,now())
+       ON CONFLICT (company_id, source, source_id) DO UPDATE SET
+         name = EXCLUDED.name, health = EXCLUDED.health, capabilities = EXCLUDED.capabilities, updated_at = now()`,
+      [
+        'server:managed', companyId, directory.providerName ?? 'Server',
+        JSON.stringify({ engines: ['managed'], models: directory.catalogModels }),
+      ],
+    )
+  }
+}
+
 async function listProjects(actor: Agent, room: string) {
   await roomMember(actor.companyId, actor.agentId, room)
   const { rows: computers } = await pool.query<ComputerDiagRow & { coding_projects: unknown; kind: string; revoked_at?: Date | null }>(
@@ -2632,6 +2693,7 @@ export function registerCodingRoutes(api: Router, auth: {
     const { companyId } = await auth.requireCompanyRole(req)
     const room = String(req.params.id)
     const agentId = await agentForRoom(companyId, room, req.query.agentId)
+    await syncExecutionResourceCatalog(companyId)
     const resources = await listProjects({ companyId, agentId }, room)
     const { rows: agents } = await pool.query<{ id: string; name: string; role: string | null }>(
       `SELECT p.id, p.name, p.role
@@ -2642,7 +2704,14 @@ export function registerCodingRoutes(api: Router, auth: {
         ORDER BY p.name`,
       [room, companyId],
     )
-    return res.json({ engines: resources.engines, agents })
+    const { rows: resourceCatalog } = await pool.query(
+      `SELECT id, kind, name, enabled, priority, health, capabilities
+         FROM execution_resources
+        WHERE company_id = $1 AND enabled = true
+        ORDER BY priority, kind, name`,
+      [companyId],
+    )
+    return res.json({ engines: resources.engines, agents, resources: resourceCatalog })
   })
 
   api.get('/conversations/:id/coding/projects', async (req: AuthRequest, res: Response) => {

@@ -4,11 +4,15 @@ import type { Computer, Conversation, EngineId, Participant, Status } from '@/ty
 
 export type AgentState = Status | 'offline' | 'departed'
 
+function isServerComputer(host: Pick<Computer, 'kind'> | undefined): boolean {
+  return host?.kind === 'server' || (host?.kind as string | undefined) === 'cloud'
+}
+
 /** Status as the team sees it: an off-boarded agent, or one whose own
  *  computer is offline, has no current status (`usePresence` in ui/Avatar). */
 export function agentState(p: Participant, host: Computer | undefined): AgentState {
   if (p.departedAt) return 'departed'
-  if (host && host.kind !== 'server' && host.status !== 'online') return 'offline'
+  if (host && !isServerComputer(host) && host.status !== 'online') return 'offline'
   return p.status
 }
 
@@ -38,7 +42,7 @@ export function directRoomWith(list: Conversation[], me: string, id: string): st
  */
 export function engineOf(p: Participant, host: Computer | undefined): { id: EngineId; inherited: boolean } | null {
   if (!host) return null
-  if (host.kind === 'server') return { id: 'managed', inherited: false }
+  if (isServerComputer(host)) return { id: 'managed', inherited: false }
   const advertised = host.availableEngines
   const pinned: EngineId | null = p.providerProfile ? 'claude' : p.engine && p.engine !== 'managed' ? p.engine : null
   // The official server omits `engineInherit`; there an engine equal to the
@@ -82,7 +86,7 @@ export const INHERIT_ENGINE = '__inherit__'
  *  `engineInherit`: there a stored engine other than the computer default
  *  means the agent pinned it. */
 export function initialEngineChoice(agent: Participant | null, computer: Pick<Computer, 'kind' | 'availableEngines'> | undefined): string {
-  if (!agent || !computer || computer.kind === 'server') return INHERIT_ENGINE
+  if (!agent || !computer || isServerComputer(computer)) return INHERIT_ENGINE
   if (agent.providerProfile) return 'claude'
   const advertised = computer.availableEngines
   const engine = agent.engine
@@ -185,7 +189,7 @@ export function savePlan(
   const target = form.computerId || cloudId
   const current = agent?.computerId ?? cloudId
   const targetComputer = target ? computers[target] : undefined
-  const byoa = !!targetComputer && targetComputer.kind !== 'server'
+  const byoa = !!targetComputer && !isServerComputer(targetComputer)
   const inherit = !form.providerProfile && form.engineChoice === INHERIT_ENGINE
   const pinned: EngineId | undefined = form.providerProfile ? 'claude' : inherit ? undefined : form.engineChoice as EngineId
   const pin = byoa && pinned ? pinned : null

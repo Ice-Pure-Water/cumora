@@ -14,7 +14,7 @@ export function presenceOf(
 ): Presence {
   if (!p) return 'off'
   if (p.id === selfId && p.kind === 'human') return 'avail'
-  if (host && host.kind !== 'server' && host.status !== 'online') return 'off'
+  if (host && host.kind !== 'server' && (host.kind as string) !== 'cloud' && host.status !== 'online') return 'off'
   if (p.status === 'thinking') return 'thinking'
   if (p.status === 'working') return 'working'
   if (p.status === 'waiting') return 'waiting'
