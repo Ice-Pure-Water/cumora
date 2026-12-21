@@ -1,43 +1,86 @@
-# Cumora 产品领域
+# Cumora Bot Context
 
-定义用户、工作区、服务器与 Bot 执行资源的边界，避免把数据归属、服务管理和模型执行混成一个概念。
+Cumora Bot is a durable digital participant owned by the Cumora Server. It has an identity, role, instructions, memory, skills, tools, permissions and delivery connections, and can participate in many conversations and tasks over time.
 
-## 用户与服务器
+## Bot identity and execution
 
-**自托管服务器**：由部署者控制的一套 Cumora Server 实例，是成员、Bot 配置、对话和共享数据的共同边界。自托管模式下，用户加入服务器后在同一服务器中协作，不创建或切换服务器工作区。
-_Avoid_: 自托管工作区、服务器工作区
+**Bot**:
+A long-lived participant with its own identity, behavior instructions, memory, skills, tools and access policy.
+_Avoid_: Coding Bot, project Bot, computer-bound Bot
 
-**服务器 Owner**：初始化自托管服务器并拥有服务器级管理权的人。Owner 可以邀请成员、管理服务器设置和其他管理员。
-_Avoid_: 工作区 Owner
+**Execution Resource**:
+A place that can run one Bot task, such as the Cumora Server runtime or a paired local/VPS Computer.
+_Avoid_: Bot host, Bot computer
 
-**服务器成员**：通过服务器邀请或受控初始化加入自托管服务器的用户。成员身份授予其进入该服务器并参与授权对话的资格。
-_Avoid_: 工作区成员
+**Execution Pool**:
+The set of currently available Server and local/VPS Execution Resources that a task may use.
+_Avoid_: Cloud/local mode
 
-**托管工作区**：Cumora 托管式多租户模式中的协作边界；一个用户可以加入多个工作区。该概念不用于自托管单服务器模式的产品界面。
-_Avoid_: 自托管服务器
+**Bot Configuration**:
+The server-owned definition of a Bot's identity, behavior, model preferences, capabilities, permissions and delivery connections.
+_Avoid_: Computer assignment, project configuration
 
-**个人本地空间**：归用户所有、保留在用户设备上的私人资料区域。它独立于用户连接的服务器及其对话。
-_Avoid_: 服务器工作区
+**Task**:
+A durable unit of work created from a conversation, mention, automation, connector event or user action. A Task has one source context, one or more execution segments and one delivery target.
+_Avoid_: Coding session when the work is broader than coding
 
-**Cumora Server**：管理一个 Cumora 服务实例中的用户身份、服务器成员、Bot 服务和共享协作数据，并在用户端执行能力与服务器托管能力之间中转信息的服务端。它可以运行在用户本机，也可以运行在远程主机。
-_Avoid_: Bot 大脑
+**Execution Segment**:
+One independently runnable part of a Task. A Task may have multiple segments running at the same time or in sequence, and each segment chooses an Execution Resource at runtime.
+_Avoid_: Agent session as the primary domain object
 
-**服务器连接**：用户客户端到一个 Cumora Server 实例的连接关系；服务器运行在本机还是远程，不改变该关系的身份和能力语义。
-_Avoid_: 用户角色
+## Bot behavior
 
-## Bot 与执行资源
+**Soul**:
+The Bot's durable self-definition. It explains what the Bot is for, how it thinks and communicates, what it values and what it must never do.
+_Avoid_: Project prompt
 
-**Bot 服务**：Bot 的身份、共享对话、服务器侧定时触发、任务持久化和运行状态等产品能力；它不等同于具体 Agent Engine 或 Model。服务器负责让这些能力在成员共享的 Server 中持续工作。
-_Avoid_: Agent
+**Capability Bundle**:
+The Bot's usable combination of tools, MCP servers, skills, memory scopes, model preferences and permissions.
+_Avoid_: Engine assignment
 
-**Bot 执行配置**：为单个 Bot 选择的 Agent Engine、执行位置和 Model/Provider 资源；它决定推理与工具执行消耗本地还是服务器资源，不改变 Bot 服务归属和共享语义。
-_Avoid_: Bot 类型
+**Skill**:
+A reusable instruction and procedure package that gives a Bot or Project a specialized capability.
+_Avoid_: Project-only behavior
 
-**Computer**：承载 Bot 执行工作的主机资源。Cumora Server 上的 Computer 提供托管执行；配对 Computer 运行在用户本机或其管理的机器上。
-_Avoid_: 工作区
+**Bot Memory**:
+Server-owned durable knowledge belonging to a Bot. It includes global facts, topics, conversation learnings and Bot-wide preferences that should travel across projects.
+_Avoid_: Computer memory, project memory as the Bot's identity
 
-**本地执行器**：运行在用户设备或其管理的 Computer 上，承载 Agent Engine、本地工具和本地 Provider 凭据的执行环境。它接收服务器调度的共享任务并在本机完成分类推理和执行；定时触发、共享状态和任务归属仍属于 Cumora Server。
-_Avoid_: 服务器工作区
+**Project Context**:
+项目自身的持久化工作规则、技术约束、目录信息、项目 Skill 和项目记忆。它可以被多个 Bot 和 Task 使用，但不改变 Bot 的身份。
+_Avoid_: Bot project binding
 
-**Bot 运行位置**：单个 Bot 选择的执行资源位置，当前为服务器托管或用户配对的本地 Computer。它独立于用户初始化时选择的服务器连接方式。
-_Avoid_: 安装模式
+**Task Context**:
+一次具体任务携带的临时要求、输入材料、目标和约束。Task Context 的优先级高于通用 Project Context，但只对当前 Task 有效。
+_Avoid_: Bot instruction
+
+## Participation and delivery
+
+**Mention**:
+An explicit request for a Bot to participate in a conversation or work item. A direct mention has the highest routing priority.
+_Avoid_: Assignment to a Computer
+
+**Participation Decision**:
+The Server's decision about whether a Bot should act, based on mentions, direct messages, role fit, permissions, current workload and coordination state.
+_Avoid_: Computer selection
+
+**Delivery Target**:
+The person, group, card, email thread or connector destination that receives a Task result. It is captured when the Task is created and remains independent of the Execution Resource.
+_Avoid_: Session owner
+
+**Conversation Context**:
+The server-persisted messages, attachments, participants, quoted items and relevant memory used to create or continue a Task.
+_Avoid_: Local workspace
+
+## Boundaries
+
+- A Bot is never bound to a Computer, Server, project or single conversation.
+- An Execution Resource never owns a Bot's identity, memory or configuration.
+- A Project owns its own persistent rules, technical constraints, directory metadata, Skills and project memory.
+- A Task can add temporary requirements through Task Context.
+- A Bot can participate in many projects without inheriting one project's rules globally.
+- A Task selects resources at runtime. Different segments of the same Task may use different resources.
+- The Server owns durable Bot configuration, conversations, tasks, memories, capability metadata and result delivery.
+- A local/VPS Computer supplies execution capacity and local-only tools, credentials and files when selected for a segment.
+- A Server Resource supplies server-side models, tools and managed execution when selected for a segment.
+- People and Bots are both participants in the communication model. Bots reply to the captured Delivery Target after their work completes.
