@@ -25,6 +25,7 @@ import { createAsk, type PublicAsk } from './asks.js'
 import type { AuthedRequest } from './auth.js'
 import { pool } from './db/pool.js'
 import { DEV_AGENT_RUNTIME_SECRET, env } from './env.js'
+import { publicModelDirectory } from './model-config.js'
 import { afterTextMessageCommitted, HttpError, insertTextMessage, lockAuthorAndRoom } from './messages.js'
 import { enqueueBroadcast, withOutboxTransaction } from './realtime-outbox.js'
 import { redact } from './redact.js'
@@ -79,7 +80,7 @@ type Session = {
   id: string; company_id: string; conversation_id: string; agent_id: string
   computer_id: string | null; server_id: string | null; project_key: string; project_binding: string | null
   repo_url: string | null
-  title: string; engine: CodingWork['engine'] | null; standing: CodingStanding
+  title: string; engine: CodingWork['engine'] | null; model: string | null; standing: CodingStanding
   end_reason: CodingEndReason | null
   branch: string | null; head_sha: string | null; resume_id: string | null; thread_id: string | null
   detail: string | null; link: string | null
@@ -215,7 +216,7 @@ export async function resolveT3Target(
 
 interface CodingBackend {
   projects(): Promise<Array<{ key: string; label: string }>>
-  launch(projectId: string, title: string, prompt: string, id: string): Promise<{ threadId: string; link?: string }>
+  launch(projectId: string, title: string, prompt: string, id: string, model?: string | null): Promise<{ threadId: string; link?: string }>
   send(threadId: string, prompt: string, id: string): Promise<void>
   interrupt(threadId: string): Promise<void>
   read(threadId: string, projectId?: string): Promise<{
@@ -574,10 +575,11 @@ function t3Backend(server: Server): CodingBackend {
         return typeof key === 'string' ? [{ key, label: redact(project.name ?? project.title ?? 'Project') }] : []
       })
     }),
-    launch: (projectId, title, prompt, id) => call(async (rpc) => {
+    launch: (projectId, title, prompt, id, model) => call(async (rpc) => {
       const { environmentId } = await rpc.call<{ environmentId: string }>('t3_environment_read', {})
       return rpc.call('t3_thread_launch', {
         environmentId, projectId, title, message: `${WORKER_BRIEF}\n\n${prompt}`,
+        ...(model ? { model } : {}),
         workspaceStrategy: { type: 'worktree' }, runtimeMode: 'approval-required', clientRequestId: id,
       }, 30_000)
     }),
@@ -632,6 +634,7 @@ const view = (s: Session & { active_cancel_mode?: CodingStopMode | null }): Codi
     projectKey: s.project_key,
     repoUrl: s.repo_url ?? null,
     title: s.title,
+    model: s.model,
     standing: s.standing,
     endReason: s.end_reason ?? null,
     stopRequested: s.standing === 'running' ? (s.active_cancel_mode ?? null) : null,
@@ -753,6 +756,7 @@ type ComputerDiagRow = {
   unsandboxed_active: boolean
   host_info: unknown
   available_engines?: string[]
+  detected_engines?: unknown
 }
 
 export function buildComputerDiagnostics(row: ComputerDiagRow): CodingComputerDiagnostics {
@@ -926,14 +930,16 @@ function codingTitleFromPrompt(prompt: string): string {
   return firstLine.length <= 160 ? firstLine : `${firstLine.slice(0, 157)}...`
 }
 
-async function launch(actor: Agent, room: string, options: { project: string; title?: string; prompt: string; engine?: string; server?: string }) {
+async function launch(actor: Agent, room: string, options: { project?: string; title?: string; prompt: string; engine?: string; model?: string; server?: string }) {
   // Verify room membership and room kind BEFORE contacting external T3 servers.
   const convo = await roomMember(actor.companyId, actor.agentId, room)
   if (convo.kind === 'email') throw new HttpError(400, 'coding sessions cannot be launched from email threads')
   const sessionId = randomUUID()
+  let resolvedProject = options.project?.trim() || ''
   if (options.server) {
     const projects = await t3Backend(await serverFor(actor.companyId, options.server)).projects()
-    if (!projects.some((project) => project.key === options.project)) throw new HttpError(404, 'T3 project not found')
+    resolvedProject = resolvedProject || projects[0]?.key || ''
+    if (!resolvedProject || !projects.some((project) => project.key === resolvedProject)) throw new HttpError(404, 'T3 has no available coding project')
   }
   const work = await withOutboxTransaction(async (client) => {
     await lockAuthorAndRoom(client, { companyId: actor.companyId, authorId: actor.agentId, conversationId: room })
@@ -964,21 +970,21 @@ async function launch(actor: Agent, room: string, options: { project: string; ti
       )
     }
     const engine = options.server ? null : options.engine ?? (codingEngine(host?.engine) ? host.engine : host?.available_engines.find(codingEngine))
-    const project = host?.coding_projects.find((item) => item.key === options.project)
-    const repoUrl = !options.server && !project ? normalizeCodingRepoUrl(options.project) : null
+    const project = host?.coding_projects.find((item) => item.key === resolvedProject) ?? host?.coding_projects[0]
+    const repoUrl = !options.server && !project && resolvedProject ? normalizeCodingRepoUrl(resolvedProject) : null
     if (!options.server && ((!project && !repoUrl) || !host || !codingEngine(engine) || !host.available_engines.includes(engine))) {
       throw new HttpError(400, 'select a registered project key or an HTTPS git repository URL, with a Claude or Codex engine on the assigned computer')
     }
-    const projectKey = options.server ? options.project : project ? project.key : codingKeyFromRepoUrl(repoUrl!)
+    const projectKey = options.server ? resolvedProject : project ? project.key : codingKeyFromRepoUrl(repoUrl!)
     const projectBinding = options.server ? null : project ? project.binding : codingRepoUrlBinding(repoUrl!)
     const { rows: [s] } = await client.query<Session>(
-      `INSERT INTO coding_sessions(id,company_id,conversation_id,agent_id,computer_id,server_id,project_key,project_binding,repo_url,title,engine,standing,branch)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'queued',$12) RETURNING *`,
+      `INSERT INTO coding_sessions(id,company_id,conversation_id,agent_id,computer_id,server_id,project_key,project_binding,repo_url,title,engine,model,standing,branch)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'queued',$13) RETURNING *`,
       [
         sessionId, actor.companyId, room, actor.agentId,
         options.server ? null : host.computer_id, options.server ?? null,
         projectKey, projectBinding, repoUrl,
-        redact(options.title?.trim() || codingTitleFromPrompt(options.prompt)), engine, options.server ? null : `cumora/${sessionId}`,
+        redact(options.title?.trim() || codingTitleFromPrompt(options.prompt)), engine, options.model?.trim() || null, options.server ? null : `cumora/${sessionId}`,
       ],
     )
     return queue(client, s, { kind: 'launch', prompt: options.prompt })
@@ -1596,7 +1602,7 @@ export function parseCodingCli(parsed: ParsedArgs): CodingCommand {
 async function listProjects(actor: Agent, room: string) {
   await roomMember(actor.companyId, actor.agentId, room)
   const { rows: [local] } = await pool.query<ComputerDiagRow & { coding_projects: unknown; kind: string }>(
-    `SELECT c.id, c.coding_projects, c.kind, c.name, c.status, c.available_engines, c.network_enabled, c.network_active,
+    `SELECT c.id, c.coding_projects, c.kind, c.name, c.status, c.available_engines, c.detected_engines, c.network_enabled, c.network_active,
             c.unsandboxed_enabled, c.unsandboxed_active, c.host_info
        FROM participants p JOIN computers c
        ON c.id = p.computer_id AND c.company_id = p.company_id AND c.revoked_at IS NULL
@@ -1612,13 +1618,26 @@ async function listProjects(actor: Agent, room: string) {
     catch { return { id: server.id, label: server.label, error: 'T3 project catalog unavailable' } }
   }))
   const byoa = codingProjects(local?.coding_projects ?? [])
+  const serverDirectory = await publicModelDirectory()
   const computer = local && local.kind !== 'cloud' ? buildComputerDiagnostics(local) : null
+  const modelChoices = (ids: Array<string | null | undefined>) => [...new Set(ids.filter((id): id is string => typeof id === 'string' && Boolean(id.trim())).map((id) => id.trim()))]
+    .map((id) => ({ id, label: id }))
+  const serverModels = modelChoices([
+    serverDirectory.models.agent,
+    ...serverDirectory.catalogModels,
+    ...serverDirectory.combinations.map((entry) => `combo:${entry.id}`),
+  ])
+  const detected = local ? sanitizeDetectedEngines(local.detected_engines, local.available_engines ?? []) : []
   const engines = [
-    ...t3.map((server) => ({ id: `server:${server.id}`, label: `Server · ${server.label}`, resource: 'server' as const, serverId: server.id })),
-    ...(local?.kind !== 'cloud' ? (local?.available_engines ?? []).filter(codingEngine).map((id) => ({
-      id, label: id === 'claude' ? 'Claude Code' : 'Codex', resource: 'local' as const,
-      computerId: local?.id,
-    })) : []),
+    ...t3.map((server) => ({ id: `server:${server.id}`, label: `Server · ${server.label}`, resource: 'server' as const, serverId: server.id, models: serverModels })),
+    ...(local?.kind !== 'cloud' ? (local?.available_engines ?? []).filter(codingEngine).map((id) => {
+      const catalog = detected.find((entry) => entry.id === id)?.modelCatalog
+      const models = modelChoices([
+        catalog?.defaultModel,
+        ...(catalog?.models ?? []).map((model) => model.id),
+      ])
+      return { id, label: id === 'claude' ? 'Claude Code' : 'Codex', resource: 'local' as const, computerId: local?.id, models }
+    }) : []),
   ]
   const hasT3Projects = t3.some((entry) => 'projects' in entry && Array.isArray(entry.projects) && entry.projects.length > 0)
   return {
@@ -1839,6 +1858,7 @@ async function claimComputer(
         title: s.title,
         resumeId: s.resume_id,
         ...pins,
+        model: s.model ?? pins.model,
         idleTimeoutMs: comp.coding_idle_timeout_sec ? comp.coding_idle_timeout_sec * 1000 : null,
         maxRuntimeMs: comp.coding_max_runtime_sec ? comp.coding_max_runtime_sec * 1000 : null,
         operation: work.operation,
@@ -2200,7 +2220,7 @@ async function dispatchT3() {
       serverOrigin = new URL(srv.url).origin
       const backend = t3Backend(srv)
       if (work.operation.kind === 'launch') {
-        const launched = await backend.launch(s.project_key, s.title, work.operation.prompt, work.id)
+        const launched = await backend.launch(s.project_key, s.title, work.operation.prompt, work.id, s.model)
         threadId = lineField(launched.threadId, 160, 'T3 thread id')
         result = { ok: true, detail: 'T3 Code thread launched', link: launched.link }
       } else if (work.operation.kind === 'send' && s.thread_id) {
@@ -2567,16 +2587,21 @@ export function registerCodingRoutes(api: Router, auth: {
     const { companyId, userId } = await auth.requireCompany(req)
     res.json({ sessions: await listCoding(companyId, userId, String(req.params.id)) })
   })
-  const agentForRoom = async (companyId: string, room: string, requested?: unknown): Promise<string> => {
+  const agentForRoom = async (companyId: string, room: string, requested?: unknown, prompt?: string): Promise<string> => {
     const requestedId = typeof requested === 'string' && requested.trim() ? requested.trim() : null
+    const terms = (prompt ?? '').toLowerCase().split(/[^a-z0-9\u4e00-\u9fff]+/).filter((term) => term.length >= 2).slice(0, 12)
     const { rows } = await pool.query<{ id: string }>(
       `SELECT p.id FROM conversation_members cm
          JOIN participants p ON p.id = cm.participant_id AND p.company_id = cm.company_id
         WHERE cm.conversation_id = $1 AND cm.company_id = $2
           AND p.kind = 'agent' AND p.departed_at IS NULL
           AND ($3::text IS NULL OR p.id = $3)
-        ORDER BY p.id LIMIT 1`,
-      [room, companyId, requestedId],
+        ORDER BY (
+          SELECT count(*) FROM unnest($4::text[]) AS term
+          WHERE lower(concat_ws(' ', p.name, p.role, p.bio, p.system_prompt, array_to_string(p.tools, ' '))) LIKE '%' || term || '%'
+        ) DESC, p.id
+        LIMIT 1`,
+      [room, companyId, requestedId, terms],
     )
     if (!rows[0]) throw new HttpError(404, 'no active Agent is available in this conversation')
     return rows[0].id
@@ -2590,9 +2615,10 @@ export function registerCodingRoutes(api: Router, auth: {
   api.post('/conversations/:id/coding/launch', async (req: AuthRequest, res: Response) => {
     const { companyId } = await auth.requireCompanyRole(req)
     const body = (req.body ?? {}) as Record<string, unknown>
-    const agentId = await agentForRoom(companyId, String(req.params.id), body.agentId)
-    const project = lineField(body.project, 512, 'project')
+    const project = body.project === undefined || body.project === null || body.project === '' ? undefined : lineField(body.project, 512, 'project')
     const prompt = promptText(body.prompt)
+    const agentId = await agentForRoom(companyId, String(req.params.id), body.agentId, prompt)
+    const model = body.model === undefined || body.model === null || body.model === '' ? undefined : lineField(body.model, 256, 'model')
     const requestedEngine = body.engine === undefined ? undefined : lineField(body.engine, 64, 'engine')
     const isServerEngine = typeof requestedEngine === 'string' && requestedEngine.startsWith('server:')
     const requestedServerId = isServerEngine ? requestedEngine.slice('server:'.length) : body.serverId
@@ -2601,7 +2627,7 @@ export function registerCodingRoutes(api: Router, auth: {
       : undefined
     if (isServerEngine && !server) throw new HttpError(409, 'no Server coding provider is configured')
     const engine = isServerEngine ? undefined : requestedEngine
-    res.status(201).json(await launch({ companyId, agentId }, String(req.params.id), { project, prompt, engine, server }))
+    res.status(201).json(await launch({ companyId, agentId }, String(req.params.id), { project, prompt, model, engine, server }))
   })
   api.get('/coding/sessions/:id', async (req: AuthRequest, res: Response) => {
     const { companyId, userId } = await auth.requireCompany(req)

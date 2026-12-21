@@ -621,12 +621,12 @@ function SessionDetail({
 function CodingLaunchForm({ room, onLaunched }: { room: Conversation; onLaunched: () => Promise<void> }) {
   const t = useT()
   const [engine, setEngine] = useState('')
-  const [project, setProject] = useState('')
+  const [model, setModel] = useState('')
   const [prompt, setPrompt] = useState('')
   const [resources, setResources] = useState<{
     byoa: Array<{ key: string; label: string }>
     t3: Array<{ id: string; label: string; projects?: Array<{ key: string; label: string }>; error?: string }>
-    engines: Array<{ id: string; label: string; resource: 'server' | 'local'; computerId?: string; serverId?: string }>
+    engines: Array<{ id: string; label: string; resource: 'server' | 'local'; computerId?: string; serverId?: string; models: Array<{ id: string; label: string }> }>
   } | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -636,24 +636,23 @@ function CodingLaunchForm({ room, onLaunched }: { room: Conversation; onLaunched
     void api.listCodingProjects(room.id).then((next) => {
       if (!live) return
       setResources(next)
-      setEngine((current) => current || next.engines[0]?.id || '')
-      setProject((current) => current || next.byoa[0]?.key || next.t3[0]?.projects?.[0]?.key || '')
+      const initialEngine = next.engines[0]?.id || ''
+      setEngine((current) => current || initialEngine)
+      setModel((current) => current || next.engines.find((item) => item.id === (engine || initialEngine))?.models[0]?.id || '')
     }).catch((e) => { if (live) setError(errorMessage(e)) })
     return () => { live = false }
   }, [room.id])
 
   const selectedEngine = resources?.engines.find((item) => item.id === engine)
-  const serverProjects = resources?.t3.find((item) => item.id === selectedEngine?.serverId)?.projects ?? []
-  const projectOptions = selectedEngine?.resource === 'server' ? serverProjects : resources?.byoa ?? []
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!engine || !project.trim() || !prompt.trim()) return
+    if (!engine || !model || !prompt.trim()) return
     setBusy(true); setError(null)
     try {
       await api.launchCoding(room.id, {
         engine,
+        model,
         serverId: selectedEngine?.serverId,
-        project: project.trim(),
         prompt: prompt.trim(),
       })
       setPrompt('')
@@ -664,12 +663,11 @@ function CodingLaunchForm({ room, onLaunched }: { room: Conversation; onLaunched
   return (
     <form className="nx-coding-launch" onSubmit={(event) => void submit(event)}>
       <div className="nx-coding-launch__head"><b>{t('coding.launchTitle')}</b><span>{t('coding.launchHint')}</span></div>
-      <label className="nx-field"><span className="nx-field__label">{t('coding.launchEngine')}</span><select className="nx-input" value={engine} onChange={(e) => { setEngine(e.target.value); setProject('') }}>{(resources?.engines ?? []).map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
-      <label className="nx-field"><span className="nx-field__label">{t('coding.launchProject')}</span><input className="nx-input nx-mono" value={project} onChange={(e) => setProject(e.target.value)} placeholder={selectedEngine?.resource === 'local' ? 'project key or https://github.com/owner/repo' : 'Server project key'} list="cumora-coding-projects" /></label>
-      <datalist id="cumora-coding-projects">{projectOptions.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</datalist>
+      <label className="nx-field"><span className="nx-field__label">{t('coding.launchEngine')}</span><select className="nx-input" value={engine} onChange={(e) => { const next = resources?.engines.find((item) => item.id === e.target.value); setEngine(e.target.value); setModel(next?.models[0]?.id || '') }}>{(resources?.engines ?? []).map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
+      <label className="nx-field"><span className="nx-field__label">{t('coding.launchModel')}</span><select className="nx-input nx-mono" value={model} onChange={(e) => setModel(e.target.value)} disabled={!selectedEngine?.models.length}>{(selectedEngine?.models ?? []).map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
       <label className="nx-field"><span className="nx-field__label">{t('coding.launchPrompt')}</span><textarea className="nx-input nx-coding-launch__prompt" value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder={t('coding.launchPromptPh')} rows={4} /></label>
       {error && <p className="nx-field__error" role="alert">{error}</p>}
-      <button type="submit" className="nx-btn nx-btn--primary" disabled={busy || !engine || !project.trim() || !prompt.trim()}>{busy && <Spinner />}{t('coding.launch')}</button>
+      <button type="submit" className="nx-btn nx-btn--primary" disabled={busy || !engine || !model || !prompt.trim()}>{busy && <Spinner />}{t('coding.launch')}</button>
     </form>
   )
 }

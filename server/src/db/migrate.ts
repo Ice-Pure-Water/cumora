@@ -76,6 +76,7 @@ import {
   codingSessionControlChecksum,
 } from './migrations/0022-coding-session-control.js'
 import { SERVER_POLICY_SQL, serverPolicyChecksum } from './migrations/0023-server-policy.js'
+import { CODING_SESSION_MODEL_SQL, codingSessionModelChecksum } from './migrations/0024-coding-session-model.js'
 
 /** Frozen data backfill embedded in migration 0001. Exported so its behavior
  * can be exercised against PostgreSQL without replaying the whole migration. */
@@ -2739,6 +2740,12 @@ const VERSIONED_MIGRATIONS: readonly VersionedMigration[] = [
     sourceChecksum: serverPolicyChecksum(),
     transactional: true,
     up: async (client) => { await client.query(SERVER_POLICY_SQL) },
+  },
+  {
+    ...SCHEMA_MIGRATIONS[23],
+    sourceChecksum: codingSessionModelChecksum(),
+    transactional: true,
+    up: async (client) => { await client.query(CODING_SESSION_MODEL_SQL) },
   },
 ]
 

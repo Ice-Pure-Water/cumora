@@ -34,6 +34,7 @@ export interface CodingSession {
   projectKey: string
   repoUrl?: string | null
   title: string
+  model: string | null
   standing: CodingStanding
   endReason?: CodingEndReason | null
   stopRequested?: CodingStopMode | null
