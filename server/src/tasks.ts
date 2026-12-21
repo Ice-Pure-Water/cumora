@@ -86,7 +86,7 @@ async function tick(): Promise<void> {
   if (!segment) return
   inFlight = (async () => {
     try {
-      await runAgentTurn(segment.bot_id, { trigger: 'message.new' })
+      await runAgentTurn(segment.bot_id, { trigger: 'message.new', modelOverride: segment.model })
       await finishServerSegment(segment, true)
     } catch (error) {
       console.error(`[tasks] Server Segment ${segment.id} failed`, error)

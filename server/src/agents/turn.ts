@@ -134,6 +134,10 @@ export interface AgentTurnOptions {
   idleReason?: string
   /** Server-side support-model triage note for ordinary message wakes. */
   triageNote?: string
+  /** Task Segment model override. It overrides the Bot default for this turn
+   *  only; Hooks use it just like a Persona model so Server and local workers
+   *  apply the same TaskExecutionPlan selection. */
+  modelOverride?: string | null
   /** Internal background brief rendered as a normal model input. */
   backgroundBrief?: {
     title: string
@@ -1598,6 +1602,11 @@ Treat the output as a private memo that will be appended to the agent's input. E
 export async function runAgentTurn(agentId: string, options: AgentTurnOptions = {}): Promise<void> {
   const persona = await runtime.loadPersona(agentId)
   if (!persona) return
+  // A Task Segment's explicit model choice overrides the Bot default for this
+  // turn only; the Bot configuration is never rewritten by execution.
+  if (options.modelOverride) {
+    persona.model = options.modelOverride
+  }
 
   const inbox = await loadInbox(agentId)
   const wake = classifyWake(options, inbox.length)
