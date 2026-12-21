@@ -9,12 +9,15 @@ A long-lived participant with its own identity, behavior instructions, memory, s
 _Avoid_: Coding Bot, project Bot, computer-bound Bot
 
 **Execution Resource**:
-A place that can run one Bot task, such as the Cumora Server runtime or a paired local/VPS Computer.
+一个预先配置并登记到 Cumora Server 的执行能力单元，例如本机 Resource、VPS Resource 或 Server Resource。它拥有自己的 Engine、Model、工具、文件和容量声明，可以被多个 Bot 和 Task 使用。
 _Avoid_: Bot host, Bot computer
 
-**Execution Pool**:
-The set of currently available Server and local/VPS Execution Resources that a task may use.
+**Resource Catalog**:
+Server 保存的可用 Execution Resource 目录，包含资源身份、类型、能力、默认 Model、权限、健康状态和容量。资源先配置后使用，任务不会临时创建资源。
 _Avoid_: Cloud/local mode
+
+**Execution Pool**:
+Resource Catalog 中当前允许参与调度的资源集合。用户的本机 Resource 默认排在第一位，Server Resource 与其他 local/VPS Resource 作为同级候选。
 
 **Bot Configuration**:
 The server-owned definition of a Bot's identity, behavior, model preferences, capabilities, permissions and delivery connections.

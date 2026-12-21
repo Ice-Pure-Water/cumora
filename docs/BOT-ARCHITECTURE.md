@@ -4,12 +4,15 @@
 
 Cumora Bot is a server-owned, long-lived participant. The Server persists the Bot's identity, Soul, instructions, memory, Skills, MCP configuration, permissions, connector links, task history and conversation history. Execution is a separate concern.
 
-A Bot can use two peer categories of Execution Resource.
+A Bot uses resources from a preconfigured Resource Catalog. The catalog is owned by the Server and is available before a Task starts.
 
 - **Server Resource** uses the Server's managed runtime, configured model provider and server-side tools.
-- **Local/VPS Resource** uses a paired Computer's detected Engine, Model catalog, local files, local credentials and local tools.
+- **Local Resource** is the user's own paired Computer and its detected Engine, Model catalog, local files, local credentials and local tools.
+- **VPS Resource** is another paired Computer that the user or workspace makes available.
 
-A Bot does not select or retain one resource. Every Task Segment chooses a resource at runtime. The Bot's configuration influences whether a resource is eligible, and the task can explicitly request a resource when the user needs one.
+Server Resource and Local/VPS Resource are peer choices. The user's own Local Resource is the default when it is online and satisfies the Task requirements. A Server Resource can be selected explicitly or used by policy when the local resource is unavailable or lacks a required capability.
+
+A Bot does not select or retain one resource. Every Task Segment chooses a resource from the preconfigured catalog at runtime. The Bot's configuration influences eligible capabilities, while the resource catalog determines where those capabilities can execute.
 
 This is the boundary that combines Cumora's server persistence and conversation model with Orca-style Bot configuration and long-lived Bot home capabilities.
 
@@ -58,21 +61,22 @@ A Bot is a durable participant with these server-owned parts.
 
 The Bot record contains no execution resource identity.
 
-### Execution Resource
+### Resource Catalog
 
-An Execution Resource is a runtime capacity record. It is not a Bot.
+Execution Resources are configured before they can run Tasks. The Server stores one catalog entry per resource.
 
-| Resource | Server Resource | Local/VPS Resource |
-|---|---|---|
-| Durable owner | Cumora Server | Paired Computer daemon |
-| Models | Server model directory | Detected local catalog |
-| Tools | Server tools and configured MCP | Local CLI, local MCP, local files and credentials |
-| Files | Server-managed workspace | Selected local filesystem or repository |
-| Credentials | Server provider credentials | Credentials remain on the Computer |
-| Availability | Server health and worker capacity | Online state and daemon capacity |
-| Persistence | Server | Server records metadata, Computer executes |
+Each entry contains:
 
-Resources advertise capabilities and capacity. They never receive ownership of a Bot.
+- resource ID and display name
+- resource type, such as Server, Local or VPS
+- available Engines and Models
+- MCP tools and local-only capabilities
+- file and repository access declarations
+- permission and trust policy
+- online health and capacity
+- default priority
+
+The user's own Local Resource has the highest default priority. Server Resource and other Local/VPS Resources remain visible as peer choices. Resource configuration is separate from Bot configuration, so adding or removing a resource does not rewrite any Bot.
 
 ### Task
 
@@ -118,25 +122,28 @@ A Segment stores the selected resource only for its own lifetime. When it comple
 
 The Resource Resolver evaluates:
 
-1. Explicit user choice for this Task
+1. Explicit resource choice for this Task
 2. Required capability
 3. Bot's preferred Engine and Model
-4. Tool and credential requirements
-5. File and repository locality
-6. Resource availability and current capacity
-7. Permission and trust policy
-8. Cost or latency preference
-9. Fallback policy
+4. User's own Local Resource availability
+5. Tool and credential requirements
+6. File and repository locality
+7. Resource health and current capacity
+8. Permission and trust policy
+9. Cost or latency preference
+10. Fallback policy
 
 ### Resource selection policy
 
 The default policy is:
 
-- Server and local/VPS resources are peers in one pool.
-- The user may choose a specific resource for a Task.
-- If no resource is chosen, prefer the resource with the required capabilities and the lowest current load.
+- Resources are configured in the Resource Catalog before Task execution.
+- Server Resource and Local/VPS Resource are peer choices in one pool.
+- The user's own online Local Resource is the default when it satisfies the Task requirements.
+- The user may choose a Server Resource or another Local/VPS Resource for a specific Task.
+- If no explicit resource is chosen, the Resolver tries the user's own Local Resource first, then compatible resources according to priority and availability.
 - Prefer local execution when the Task requires local files, local credentials or a local-only MCP tool.
-- Prefer Server execution when the Task only needs server tools and the Server model directory provides the requested Model.
+- Prefer Server execution when the user selects it or when the local resource cannot satisfy the required capability.
 - If the preferred resource is unavailable, queue or select a compatible fallback according to the Task's permission policy.
 - A fallback must be visible in Task history.
 - A resource choice never changes Bot configuration.
@@ -152,7 +159,34 @@ Engine and Model are separate fields.
 - The selected resource must advertise the requested Engine and Model before a Segment starts.
 - A resource can expose the same Engine name as another resource. Resource ID remains the stable identity.
 
-## 3. Bot participation
+## 3. Resource configuration and task choice
+
+### Resource administration
+
+Resources are configured before Bot Tasks use them.
+
+- **My Local Resource** is created from the paired local Computer and is the default resource for the current user.
+- **VPS Resources** are paired and named by the user or workspace administrator.
+- **Server Resources** are configured by the Server administrator with model providers, MCP tools, permissions and capacity.
+- Each resource runs its own discovery and reports Engine/Model inventory to the Server.
+- A resource can be paused, disabled or removed without deleting Bots, Projects or conversations.
+
+The Resource administration surface is where users inspect pairing, health, Engine inventory, Model inventory, tools, credentials and capacity. Bot settings reference resource capabilities and preferences, but do not contain a Computer assignment.
+
+### Task resource choice
+
+The task composer or task detail can show the peer resources that satisfy the current requirement.
+
+- `默认本机` uses the user's own Local Resource.
+- `Server` uses a configured Server Resource.
+- A named VPS or another Local Resource is selectable when available to the user.
+- The choice applies to the current Task or Segment.
+- Saving a choice does not move or rewrite the Bot.
+- If the user does not choose, the Resolver uses the user's own Local Resource first, then the configured fallback policy.
+
+This keeps the common path simple while preserving explicit Server execution when the user wants it.
+
+## 4. Bot participation
 
 ### Explicit participation
 
@@ -181,7 +215,7 @@ Every Task captures its Delivery Target at creation. Completion sends the result
 - connector request replies through the connector that originated it
 - a multi-segment Task merges segment results before delivery when the user asked for one outcome
 
-## 4. Concurrency
+## 5. Concurrency
 
 A Bot is a concurrent worker identity, not a single active session.
 
@@ -209,7 +243,7 @@ The Server owns the durable task queue and claims. Resource workers use leases w
 
 A stale lease can be reclaimed without changing the Bot or losing the Delivery Target.
 
-## 5. Bot capabilities
+## 6. Bot capabilities
 
 ### Soul and basic configuration
 
@@ -263,7 +297,7 @@ Project memory is owned by Project Configuration and is loaded separately when t
 
 The Server stores memory metadata and content. A local execution Segment receives only the memory context required for that Segment.
 
-## 6. Cumora and Orca capability fusion
+## 7. Cumora and Orca capability fusion
 
 ### Cumora contributes
 
@@ -291,7 +325,7 @@ The Computer row should become a read-only runtime availability view. It should 
 
 Project configuration is a separate product surface. It owns repository metadata, project rules, project Skills, project memory and default Task context. A Bot can participate in many Projects without absorbing their rules globally.
 
-## 7. Migration from the current model
+## 8. Migration from the current model
 
 ### Product behavior
 
@@ -325,7 +359,7 @@ Current BYOA daemon behavior reads assigned Agents from `/api/computers/me/agent
 
 This creates one runtime protocol for Server and local execution.
 
-## 8. Example flows
+## 9. Example flows
 
 ### @ mention
 
@@ -354,7 +388,7 @@ This creates one runtime protocol for Server and local execution.
 4. Segment C merges both results, using either resource.
 5. One final response is delivered to the original person or group.
 
-## 9. Acceptance criteria
+## 10. Acceptance criteria
 
 - Bot Configuration contains only Bot-wide identity, behavior, model preferences, capabilities and permissions.
 - Project Configuration contains project rules, repository metadata, project Skills and project memory.
@@ -365,6 +399,10 @@ This creates one runtime protocol for Server and local execution.
 - A Bot can be mentioned in multiple conversations at the same time.
 - Multiple Tasks for one Bot can execute concurrently up to configured limits.
 - Server and local/VPS resources appear as peer choices when they advertise compatible capability.
+- Resources are configured in the Resource Catalog before tasks use them.
+- The user's own online Local Resource is the default resource.
+- A Server Resource can be selected without changing Bot configuration.
+- A named VPS or other Local Resource can be selected when available to the user.
 - A Task can switch or retry on another eligible resource without changing the Bot.
 - Every result returns to the person, group or connector that created the Task.
 - Old coding sessions remain readable and controllable.
