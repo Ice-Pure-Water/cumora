@@ -215,7 +215,81 @@ Every Task captures its Delivery Target at creation. Completion sends the result
 - connector request replies through the connector that originated it
 - a multi-segment Task merges segment results before delivery when the user asked for one outcome
 
-## 5. Concurrency
+## 5. Conversation execution controls
+
+Engine, Model and Resource need to be visible where a user starts work. Bot settings hold defaults, while the conversation controls hold the current Task choice.
+
+### Conversation execution bar
+
+The conversation header has an execution bar beside the room title or directly above the Composer. Its compact summary reads like:
+
+```text
+我的本机 · Codex · gpt-6.3-astra
+```
+
+Clicking it opens the current execution choices:
+
+- Resource
+  - 我的本机
+  - Server
+  - named VPS or other Local Resource
+- Engine
+- Model
+- reset to Bot default
+
+The bar stays visible in direct conversations and group conversations. It shows the effective default for the next Task, so the user can see the execution choice before typing.
+
+### Direct conversation
+
+A direct conversation with a Bot uses that Bot as the implicit Task target. The execution bar lets the user override the Resource, Engine and Model for the next Task. The override is stored with the Task and can optionally be remembered as a preference for this conversation.
+
+Bot-wide defaults remain in Bot Settings. A conversation override does not change those defaults.
+
+### Group conversation
+
+A group uses a task planner opened from the execution bar or a `Run with` control beside the Composer. The planner lists the Bots that can participate.
+
+Each selected Bot has its own row:
+
+```text
+Bram   Engineer       我的本机 · Codex · gpt-6.3-astra
+Iris   Designer       Server · managed · group/luna-deepseek
+Atlas  Researcher     我的本机 · Pi · magpie/codex/gpt-6.3-astra
+```
+
+The user can change Resource, Engine and Model independently for each Bot. The resulting Task carries one execution profile per Bot.
+
+When the user types an @ mention, the mention picker can show the Bot's effective Engine and Model as a secondary line. Selecting the Bot keeps its current profile. The user can open the planner to change it before sending.
+
+If no Bot or profile is manually chosen, normal mention routing and Bot defaults apply. If multiple Bots are selected, the Server creates one Task per Bot and keeps their results associated with the same source message.
+
+### Task payload
+
+A user-visible message can carry an optional execution plan.
+
+```ts
+type TaskExecutionPlan = {
+  botId: string
+  resourceId?: string
+  engine?: string
+  model?: string
+  rememberForConversation?: boolean
+}
+```
+
+The plan is a Task override. It does not update the Bot's global configuration. The Server validates every row against the Resource Catalog and Bot permissions before creating Execution Segments.
+
+### Result visibility
+
+The completed result shows a compact execution receipt when a non-default choice was used.
+
+```text
+Bram · 我的本机 · Codex · gpt-6.3-astra
+```
+
+Task detail expands this receipt with Resource, Engine, Model, fallback events, duration and segment results. This makes Server fallback and resource switching visible to the user.
+
+## 6. Concurrency
 
 A Bot is a concurrent worker identity, not a single active session.
 
@@ -243,7 +317,7 @@ The Server owns the durable task queue and claims. Resource workers use leases w
 
 A stale lease can be reclaimed without changing the Bot or losing the Delivery Target.
 
-## 6. Bot capabilities
+## 7. Bot capabilities
 
 ### Soul and basic configuration
 
@@ -297,7 +371,7 @@ Project memory is owned by Project Configuration and is loaded separately when t
 
 The Server stores memory metadata and content. A local execution Segment receives only the memory context required for that Segment.
 
-## 7. Cumora and Orca capability fusion
+## 8. Cumora and Orca capability fusion
 
 ### Cumora contributes
 
@@ -325,7 +399,7 @@ The Computer row should become a read-only runtime availability view. It should 
 
 Project configuration is a separate product surface. It owns repository metadata, project rules, project Skills, project memory and default Task context. A Bot can participate in many Projects without absorbing their rules globally.
 
-## 8. Migration from the current model
+## 9. Migration from the current model
 
 ### Product behavior
 
@@ -359,7 +433,7 @@ Current BYOA daemon behavior reads assigned Agents from `/api/computers/me/agent
 
 This creates one runtime protocol for Server and local execution.
 
-## 9. Example flows
+## 10. Example flows
 
 ### @ mention
 
@@ -388,7 +462,7 @@ This creates one runtime protocol for Server and local execution.
 4. Segment C merges both results, using either resource.
 5. One final response is delivered to the original person or group.
 
-## 10. Acceptance criteria
+## 11. Acceptance criteria
 
 - Bot Configuration contains only Bot-wide identity, behavior, model preferences, capabilities and permissions.
 - Project Configuration contains project rules, repository metadata, project Skills and project memory.
