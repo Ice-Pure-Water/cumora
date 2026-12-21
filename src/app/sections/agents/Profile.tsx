@@ -66,7 +66,7 @@ function RunsOn({ p, host }: { p: Participant; host: Computer | undefined }) {
   const fallback = engine ? defaultModelLabelOf(p, host, engine.id) : null
   const modelLabel = p.model ? (engine ? modelLabelOf(p, host, engine.id, p.model) : p.model) : null
   const fastModelLabel = p.fastModel ? (engine ? modelLabelOf(p, host, engine.id, p.fastModel) : p.fastModel) : null
-  const local = host && host.kind !== 'cloud'
+  const local = host && host.kind !== 'server'
   return (
     <Block title={t('agents.runsOn')}>
       <div className="nx-rows">

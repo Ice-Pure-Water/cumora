@@ -272,7 +272,7 @@ export interface ApiComputer {
   company_id: string
   owner_user_id: string | null
   name: string
-  kind: ComputerKind
+  kind: ComputerKind | 'cloud'
   available_engines: EngineId[]
   detected_engines?: DetectedEngine[]
   engines_detected_at?: string | null

@@ -18,7 +18,9 @@ function fromApi(c: ApiComputer): Computer {
   return {
     id: c.id,
     name: c.name,
-    kind: c.kind,
+    // The database keeps the legacy `cloud` discriminator for compatibility;
+    // the renderer exposes it as the Server resource.
+    kind: c.kind === 'cloud' ? 'server' : c.kind,
     status: c.status,
     availableEngines: c.available_engines ?? [],
     detectedEngines: c.detected_engines ?? [],

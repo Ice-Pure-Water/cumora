@@ -23,7 +23,7 @@ import { Combobox } from '../../ui/Combobox'
 import { Dialog, IconButton, Menu, Segmented, Spinner, useMenu } from '../../ui/primitives'
 import { IComputer, IMore, IPlus, ITrash } from '../../ui/icons'
 import {
-  Advanced, Badge, Block, closeSheet, CopyCode, count, DisclosureRow, ErrorLine, errorText, Finding, ICloud, IServer, List,
+  Advanced, Badge, Block, closeSheet, CopyCode, count, DisclosureRow, ErrorLine, errorText, Finding, IServer, List,
   OffOnRow, openSheet, Pending, PopUp, Row, SkeletonRows, Status, type Tone,
 } from './parts'
 import {
@@ -60,7 +60,7 @@ function runnable(id: string): EngineId | null {
   return RUNNABLE_ENGINE_IDS.has(id) && id !== 'managed' ? (id as EngineId) : null
 }
 
-/** Agents per computer id; '' collects agents with no computer (cloud). */
+/** Agents per computer id; '' collects agents with no assigned resource. */
 function agentCounts(byId: Record<string, Participant>): Record<string, number> {
   const out: Record<string, number> = {}
   for (const p of Object.values(byId)) {
@@ -72,7 +72,7 @@ function agentCounts(byId: Record<string, Participant>): Record<string, number> 
 }
 
 function KindIcon({ kind }: { kind: ComputerKind }) {
-  return <span className="nx-me-tile">{kind === 'cloud' ? <ICloud /> : kind === 'vps' ? <IServer /> : <IComputer />}</span>
+  return <span className="nx-me-tile">{kind === 'server' ? <IServer /> : kind === 'vps' ? <IServer /> : <IComputer />}</span>
 }
 
 function EngineRow({ c, row, updating, onUpdate }: {
@@ -455,8 +455,8 @@ const ComputerRow = memo(function ComputerRow({ c, agents, open, onToggle, updat
   const [removing, setRemoving] = useState(false)
   const alive = useRef(true)
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
-  const cloud = c.kind === 'cloud'
-  const rows = cloud ? [] : engineRows(c)
+  const server = c.kind === 'server'
+  const rows = server ? [] : engineRows(c)
   const status = STATUS[c.status] ?? STATUS.offline
   const mode = compatState(c)
   const net = networkState(c)
@@ -500,8 +500,8 @@ const ComputerRow = memo(function ComputerRow({ c, agents, open, onToggle, updat
   }
 
   const summary = [
-    cloud ? c.availableEngines.map(engineLabel).join(', ') || null : null,
-    !cloud && rows.length > 0 ? count(t, rows.length, 'me.computers.engineOne', 'me.computers.engines') : null,
+    server ? c.availableEngines.map(engineLabel).join(', ') || null : null,
+    !server && rows.length > 0 ? count(t, rows.length, 'me.computers.engineOne', 'me.computers.engines') : null,
     count(t, agents, 'me.computers.agentOne', 'me.computers.agents'),
     c.daemonVersion ? t('me.computers.daemon', { version: c.daemonVersion }) : null,
   ].filter(Boolean).join(' · ')
@@ -520,10 +520,10 @@ const ComputerRow = memo(function ComputerRow({ c, agents, open, onToggle, updat
                 : t('me.computers.updateChip')}
             </Badge>
           )}
-          {!cloud && (mode.applying || mode.active) && (
+          {!server && (mode.applying || mode.active) && (
             <Badge tone={mode.applying ? 'wait' : 'bad'}>{t(mode.applying ? 'me.compat.applying' : 'me.compat.badge')}</Badge>
           )}
-          {!cloud && !mode.active && (net.applying || net.active) && (
+          {!server && !mode.active && (net.applying || net.active) && (
             <Badge tone="wait">{t(net.applying ? 'me.network.applying' : 'me.network.badge')}</Badge>
           )}
         </span>
@@ -532,7 +532,7 @@ const ComputerRow = memo(function ComputerRow({ c, agents, open, onToggle, updat
     </>
   )
 
-  if (cloud) return <Row find={false} label={head} />
+  if (server) return <Row find={false} label={head} />
   return (
     <>
       <DisclosureRow
@@ -1126,12 +1126,12 @@ export function ComputersPage({ route }: { route: Route }) {
   const [updating, setUpdating] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const list = useMemo(() => Object.values(byId).sort((a, b) =>
-    (a.kind === 'cloud' ? 0 : 1) - (b.kind === 'cloud' ? 0 : 1) || a.name.localeCompare(b.name)), [byId])
+    (a.kind === 'server' ? 0 : 1) - (b.kind === 'server' ? 0 : 1) || a.name.localeCompare(b.name)), [byId])
   const sheet = route.search.get('sheet')
   const target = route.search.get('of')
   const sheetComputer = target ? byId[target] ?? null : null
   const modelsEngine = runnable(route.search.get('engine') ?? '')
-  const pendingMode = list.some((c) => c.kind !== 'cloud' && (compatState(c).applying || networkState(c).applying))
+  const pendingMode = list.some((c) => c.kind !== 'server' && (compatState(c).applying || networkState(c).applying))
 
   // Statuses change while nobody looks; refresh on open, quietly. The store
   // swallows fetch errors, so a failure is read back from `loaded`.
@@ -1161,7 +1161,7 @@ export function ComputersPage({ route }: { route: Route }) {
             <ComputerRow
               key={c.id}
               c={c}
-              agents={(agents[c.id] ?? 0) + (c.kind === 'cloud' ? agents[''] ?? 0 : 0)}
+              agents={(agents[c.id] ?? 0) + (c.kind === 'server' ? agents[''] ?? 0 : 0)}
               open={finding || open.has(c.id)}
               onToggle={() => toggle(c.id)}
               updating={updating}

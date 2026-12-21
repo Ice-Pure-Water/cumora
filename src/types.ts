@@ -5,9 +5,9 @@ export type AgentRole = 'researcher' | 'designer' | 'engineer' | 'pm' | 'brand' 
 export type ParticipantKind = 'agent' | 'human'
 export type Status = 'avail' | 'working' | 'thinking' | 'waiting' | 'resting'
 
-/** Where an agent runs. 'cloud' = the built-in Cumora Cloud (managed engine);
- *  'local'/'vps' = a computer the user paired, running the BYOA daemon. */
-export type ComputerKind = 'cloud' | 'local' | 'vps'
+/** Where an agent runs. 'server' = the current Cumora Server resource;
+ *  'local'/'vps' = a computer the user paired, running the local daemon. */
+export type ComputerKind = 'server' | 'local' | 'vps'
 export type ComputerStatus = 'online' | 'offline' | 'busy'
 /** Engine an agent's host runs it on. 'managed' = Cumora's server-side loop. */
 export type EngineId = 'managed' | 'claude' | 'codex' | 'grok' | 'cursor' | 'opencode' | 'pi' | 'gemini' | 'qwen' | 'antigravity' | 'zcode' | 'maka' | 'omp'

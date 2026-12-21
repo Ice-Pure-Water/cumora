@@ -4,7 +4,6 @@ import { fastModeAvailable } from '@/lib/agent-fast-mode'
 import { catalogTrust, engineModelChoices, resolveModelLabel, resolveUnlistedModelOption } from '@/lib/engine-model-choices'
 import { engineLabel } from '@/lib/engines'
 import { useT } from '@/lib/i18n'
-import { isNativePlatform } from '@/lib/native'
 import { useAuth } from '@/stores/auth'
 import { useComputers } from '@/stores/computers'
 import { useParticipants } from '@/stores/participants'
@@ -14,9 +13,9 @@ import { haptic } from '../../haptics'
 import { Avatar } from '../../ui/Avatar'
 import { Combobox } from '../../ui/Combobox'
 import { Menu, Spinner, useMenu } from '../../ui/primitives'
-import { ICheck, IChevronDown, IComputer, IExit, IFullscreen, IFullscreenExit, ISpark } from '../../ui/icons'
+import { ICheck, IChevronDown, IComputer, IExit, IFullscreen, IFullscreenExit, ISpark, IServer } from '../../ui/icons'
 import { pairCommand } from '../me/computerOps'
-import { CopyCode, errorText, ErrorLine, ICloud, IServer, Pending } from '../me/parts'
+import { CopyCode, errorText, ErrorLine, Pending } from '../me/parts'
 import { INHERIT_ENGINE, initialEngineChoice, isFormDirty, savePlan, type LeaveGuard } from './model'
 import './agents.css'
 
@@ -25,8 +24,6 @@ const PALETTE = [
   '#7C5CFF', '#A593FF', '#4FC2F4', '#41B5DC',
   '#4FC2A1', '#6EC56A', '#E9A0E9', '#FF7AB6',
 ]
-
-const UPGRADE = '__cloud_pro__'
 
 function newRequestId(): string {
   return typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
@@ -138,19 +135,18 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
     set(v)
   }
 
-  const isFreeTier = useAuth((s) => s.companies.find((c) => c.id === s.activeCompanyId)?.tier) === 'free'
   const managedExecutionEnabled = useAuth((s) => s.serverCapabilities?.managedExecution ?? true)
   const computersById = useComputers((s) => s.byId)
   const computers = useMemo(() => Object.values(computersById)
-    .sort((a, b) => (a.kind === 'cloud' ? 0 : 1) - (b.kind === 'cloud' ? 0 : 1) || a.name.localeCompare(b.name)), [computersById])
-  const cloud = computers.find((c) => c.kind === 'cloud')
-  const firstByoa = computers.find((c) => c.kind !== 'cloud')
-  const defaultComputerId = managedExecutionEnabled && !isFreeTier ? cloud?.id : firstByoa?.id
+    .sort((a, b) => (a.kind === 'server' ? 0 : 1) - (b.kind === 'server' ? 0 : 1) || a.name.localeCompare(b.name)), [computersById])
+  const server = computers.find((c) => c.kind === 'server')
+  const firstLocal = computers.find((c) => c.kind !== 'server')
+  const defaultComputerId = managedExecutionEnabled ? server?.id : firstLocal?.id
   const [computerId, setComputerId] = useState(agent?.computerId ?? defaultComputerId ?? '')
   const [engineChoice, setEngineChoice] = useState(() => initialEngineChoice(agent, agent?.computerId ? computersById[agent.computerId] : undefined))
   const engineTouched = useRef(false)
   const selected = computerId ? computersById[computerId] : undefined
-  const isByoa = !!selected && selected.kind !== 'cloud'
+  const isByoa = !!selected && selected.kind !== 'server'
   const advertised: EngineId[] = selected?.availableEngines.length ? selected.availableEngines : ['claude']
   const engineId = (engineChoice !== INHERIT_ENGINE ? engineChoice : selected?.availableEngines[0] ?? 'claude') as EngineId
   const offline = isByoa && selected.status !== 'online'
@@ -207,8 +203,8 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
     if (host) setEngineChoice(initialEngineChoice(agent, host))
   }, [agent, computersById])
   useEffect(() => {
-    if (!managedExecutionEnabled && selected?.kind === 'cloud') {
-      setComputerId(firstByoa?.id ?? '')
+    if (!managedExecutionEnabled && selected?.kind === 'server') {
+      setComputerId(firstLocal?.id ?? '')
       setEngineChoice(INHERIT_ENGINE)
       clearModelPins()
       return
@@ -216,7 +212,7 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
     if (computerId || !defaultComputerId) return
     setComputerId(defaultComputerId)
     setEngineChoice(INHERIT_ENGINE)
-  }, [managedExecutionEnabled, selected?.kind, firstByoa?.id, defaultComputerId, computerId])
+  }, [managedExecutionEnabled, selected?.kind, firstLocal?.id, defaultComputerId, computerId])
   useEffect(() => {
     setRepair({ code: null, error: null })
     if (!offline || !selected) return
@@ -299,7 +295,7 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
       const plan = savePlan(agent, {
         name, role, systemPrompt, bio, tools, avatarBg, avatarUrl, model, fastModel, providerProfile, engineChoice, computerId,
         nativeFastMode: showFastMode && fastModeSupported && nativeFastMode,
-      }, computersById, cloud?.id, requestId)
+      }, computersById, server?.id, requestId)
       const rejected = (engine: EngineId) => new Error(t('agent.enginePinRejected', { engine: engineLabel(engine) }))
       let id: string
       if (plan.kind === 'create') {
@@ -369,16 +365,14 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
     avatarUrl,
     status: 'avail',
   } as Participant
-  const hostIcon = (kind: string) => (kind === 'cloud' ? <ICloud /> : kind === 'vps' ? <IServer /> : <IComputer />)
+  const hostIcon = (kind: string) => (kind === 'server' ? <IServer /> : kind === 'vps' ? <IServer /> : <IComputer />)
   const computerChoices: Choice[] = [
     { key: '', icon: <IComputer />, label: t('agent.runsOnUnassigned') },
-    ...computers.filter((c) => !(isFreeTier && c.kind === 'cloud') && (managedExecutionEnabled || c.kind !== 'cloud')).map((c) => ({
+    ...computers.filter((c) => managedExecutionEnabled || c.kind !== 'server').map((c) => ({
       key: c.id,
       icon: hostIcon(c.kind),
-      label: c.kind !== 'cloud' && c.status !== 'online' ? `${c.name} ${t('agent.offlineSuffix')}` : c.name,
+      label: c.kind !== 'server' && c.status !== 'online' ? `${c.name} ${t('agent.offlineSuffix')}` : c.name,
     })),
-    // App Store guideline 3.1.1: the iOS and Android apps may not point to a paid tier they cannot sell.
-    ...(isFreeTier && !isNativePlatform() ? [{ key: UPGRADE, icon: <ICloud />, label: t('agent.upgradeToPro'), disabled: true }] : []),
   ]
 
   return (
@@ -500,7 +494,7 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
           <Field label={t('agent.runsOnLabel')} hint={t('agent.runsOnHint')}>
             <Pick label={t('agent.runsOnLabel')} value={computerId} choices={computerChoices} onChange={changeComputer} />
           </Field>
-          {selected && selected.kind !== 'cloud' && (
+          {selected && selected.kind !== 'server' && (
             <Field label={t('agent.engineLabel')} hint={t('agent.engineHint')}>
               <Pick
                 label={t('agent.engineLabel')}

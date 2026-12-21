@@ -80,13 +80,14 @@ function AgentComputer({ agent }: { agent: Participant }) {
 
   if (!loaded) return <Waiting label={t('computer.loading')} />
 
-  const cloud = !agent.computerId || host?.kind === 'cloud'
+  const server = host?.kind === 'server'
+  const unassigned = !agent.computerId
   const info = host?.hostInfo ?? null
-  const title = cloud ? t('agents.cloud') : host?.name ?? t('computer.unknown')
+  const title = server ? t('agents.server') : unassigned ? t('agents.unassigned') : host?.name ?? t('computer.unknown')
   const no = t('computer.no')
 
   const tags: Tag[] = []
-  if (host && !cloud) {
+  if (host && !server) {
     tags.push({ label: t(`agents.computer.${host.status}`), tone: host.status === 'online' ? 'live' : host.status === 'busy' ? 'warn' : 'idle', dot: true })
     tags.push({ label: t(host.kind === 'vps' ? 'computer.kindVps' : 'computer.kindLocal') })
     if (host.unsandboxedActive) tags.push({ label: t('computer.sandboxOffTag'), tone: 'warn' })
@@ -97,7 +98,8 @@ function AgentComputer({ agent }: { agent: Participant }) {
   }
 
   const overview: Fact[] = []
-  if (cloud) overview.push({ label: t('agents.computer'), value: t('computer.cloudNote'), wide: true })
+  if (server) overview.push({ label: t('agents.computer'), value: t('computer.serverNote'), wide: true })
+  else if (!host) overview.push({ label: t('agents.computer'), value: t('agents.unassigned'), wide: true })
   else if (host) {
     overview.push({ label: t('computer.hostname'), value: info?.hostname ?? host.name, mono: true })
     if (host.status === 'offline' && host.lastSeenAt) overview.push({ label: t('computer.lastSeen'), value: relative(new Date(host.lastSeenAt), locale) })
@@ -147,7 +149,7 @@ function AgentComputer({ agent }: { agent: Participant }) {
   ]
   sections.push({ key: 'agent', facts: agentFacts })
 
-  if (host && !cloud) {
+  if (host && !server) {
     const engines = host.detectedEngines?.map((e) => [engineLabel(e.id), e.version].filter(Boolean).join(' ')).join('\n')
     const daemon: Fact[] = [
       { label: t('computer.daemonVersion'), value: host.daemonVersion ? `v${host.daemonVersion}` : t('computer.unknownValue'), mono: true },
