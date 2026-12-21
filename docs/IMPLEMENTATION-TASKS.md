@@ -129,6 +129,13 @@
 
 ## 当前执行批次
 
-P0 已完成，P1 已完成资源表和基础同步。P2 已完成数据模型、Task/Segment 创建和 local Computer claim/heartbeat/result API 的第一版。P3 已开始：Server Resource worker 已接入 Server 启动流程，会领取 `server:managed` Segment、调用 Server Agent turn 并回写 Segment/Task 状态。
+P0/P1 已完成。P2/P3 的 Server 与 local Computer Claim 已接入：
 
-P2/P3 尚未完全完成：local daemon 还没有主动使用 Segment Claim，Segment Engine/Model 还没有覆盖实际 CLI adapter/model，Server worker 还没有完成完整的 result delivery/fallback，Bot Computer binding 仍作为兼容路径存在。下一批继续完成 local daemon Claim 和 Segment 级模型覆盖，再迁移 Bot Computer binding。旧 `participants.computer_id` 在 Segment runtime 全部接管前保留兼容，不直接删除。
+- 带 execution plan 的消息创建 Task/Segment；
+- Server worker 领取 `server:managed` Segment 并调用 Server Agent turn；
+- local daemon 通过 `/api/execution/claim` 领取本机 Segment，使用 lease runtime token 启动 Segment Bot 并回写结果；
+- runtime authorization 已支持 Segment lease 替代永久 Bot-Computer placement。
+
+P5 前端迁移已开始：Bot Editor 已移除 Computer assignment 控件，Engine 变成 Bot 偏好，实际 Resource 在对话 Task execution bar 与 Resource Catalog 选择；旧的 `participants.computer_id` 仅保留兼容读取和历史任务。
+
+仍待完成：Segment 的 Engine/Model 覆盖实际 CLI adapter/model、完整 result delivery/fallback、旧 Bot 路径收尾、Project Context 页面和 Coding 向 Task/Segment 收敛。
