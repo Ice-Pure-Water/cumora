@@ -69,8 +69,9 @@ describe('Message', () => {
 })
 
 describe('engine', () => {
-  it('runs a cloud agent on the managed engine and waits for an unloaded computer', () => {
-    assert.deepEqual(engineOf(person('a'), undefined), { id: 'managed', inherited: false })
+  it('runs a cloud agent on the managed engine and keeps an unassigned agent distinct', () => {
+    assert.deepEqual(engineOf(person('a', { computerId: 'cloud' }), hosts.cloud), { id: 'managed', inherited: false })
+    assert.equal(engineOf(person('a'), undefined), null)
     assert.equal(engineOf(person('a', { computerId: 'x' }), undefined), null)
   })
 

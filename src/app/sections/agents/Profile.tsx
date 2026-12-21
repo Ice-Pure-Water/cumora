@@ -71,11 +71,11 @@ function RunsOn({ p, host }: { p: Participant; host: Computer | undefined }) {
     <Block title={t('agents.runsOn')}>
       <div className="nx-rows">
         <Row label={t('agents.computer')}>
-          {host?.name ?? (p.computerId ? t('agents.unknown') : t('agents.cloud'))}
+          {host?.name ?? (p.computerId ? t('agents.unknown') : t('agents.unassigned'))}
           {local && <small data-s={host.status}>{t(`agents.computer.${host.status}`)}</small>}
         </Row>
         <Row label={t('agents.engine')}>
-          {engine ? engineLabel(engine.id) : t('agents.unknown')}
+          {engine ? engineLabel(engine.id) : t(p.computerId ? 'agents.unknown' : 'agents.unassigned')}
           {engine?.inherited && <small>{t('agents.followsComputer')}</small>}
         </Row>
         {provider && <Row label={t('agents.provider')}>{provider}</Row>}

@@ -837,6 +837,7 @@ export const en = {
   'agents.computer.offline': 'Offline',
   'agents.computer.busy': 'Busy',
   'agents.cloud': 'Cumora Cloud',
+  'agents.unassigned': 'No computer assigned',
   'agents.unknown': 'Unknown',
   'agents.engine': 'Engine',
   'agents.followsComputer': 'computer default',

@@ -37,7 +37,7 @@ export function directRoomWith(list: Conversation[], me: string, id: string): st
  * computer is not loaded, so nothing guesses "cloud".
  */
 export function engineOf(p: Participant, host: Computer | undefined): { id: EngineId; inherited: boolean } | null {
-  if (!host) return p.computerId ? null : { id: 'managed', inherited: false }
+  if (!host) return null
   if (host.kind === 'cloud') return { id: 'managed', inherited: false }
   const advertised = host.availableEngines
   const pinned: EngineId | null = p.providerProfile ? 'claude' : p.engine && p.engine !== 'managed' ? p.engine : null

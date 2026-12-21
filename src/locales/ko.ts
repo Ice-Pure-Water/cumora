@@ -330,6 +330,7 @@ export const ko: Record<keyof typeof en, string> = {
   'agents.computer.offline': '오프라인',
   'agents.computer.busy': '사용 중',
   'agents.cloud': 'Cumora Cloud',
+  'agents.unassigned': '아직 컴퓨터를 지정하지 않음',
   'agents.unknown': '알 수 없음',
   'agents.engine': '엔진',
   'agents.followsComputer': '컴퓨터 기본값',

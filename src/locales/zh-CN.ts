@@ -436,6 +436,7 @@ export const zhCN: Record<keyof typeof en, string> = {
   'agents.computer.offline': '离线',
   'agents.computer.busy': '忙碌',
   'agents.cloud': 'Cumora 云',
+  'agents.unassigned': '暂未分配计算机',
   'agents.unknown': '未知',
   'agents.engine': '引擎',
   'agents.followsComputer': '跟随计算机默认',
