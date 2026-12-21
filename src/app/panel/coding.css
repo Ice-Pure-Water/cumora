@@ -1,4 +1,11 @@
 /* The room panel's Coding tab (CodingTab.tsx). */
+.nx-coding-launch { display: flex; flex-direction: column; gap: 12px; margin: 12px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--card); }
+.nx-coding-launch__head { display: flex; flex-direction: column; gap: 4px; }
+.nx-coding-launch__head span { color: var(--muted-foreground); font-size: var(--text-caption); }
+.nx-coding-launch__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.nx-coding-launch__prompt { resize: vertical; min-height: 72px; }
+@media (max-width: 720px) { .nx-coding-launch__grid { grid-template-columns: 1fr; } }
+
 .nx-coding-tab { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .nx-coding-list { display: flex; flex-direction: column; gap: 8px; animation: nx-rise var(--duration-fast) var(--ease-smooth-out) both; }
 

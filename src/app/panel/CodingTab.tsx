@@ -9,7 +9,7 @@
  * (owners/admins), publish approval history with jump-to-message, and
  * quote-in-chat (tap button or swipe left on touch).
  */
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { api, ws, type ApiCodingPublishRequest, type ApiCodingSessionDetail } from '@/api/client'
 import { useLocale, useT } from '@/lib/i18n'
@@ -618,6 +618,69 @@ function SessionDetail({
   )
 }
 
+function CodingLaunchForm({ room, agents, onLaunched }: { room: Conversation; agents: Participant[]; onLaunched: () => Promise<void> }) {
+  const t = useT()
+  const [agentId, setAgentId] = useState(agents[0]?.id ?? '')
+  const [resource, setResource] = useState<'server' | 'local'>('local')
+  const [serverId, setServerId] = useState('')
+  const [project, setProject] = useState('')
+  const [engine, setEngine] = useState('claude')
+  const [title, setTitle] = useState('Coding session')
+  const [prompt, setPrompt] = useState('')
+  const [resources, setResources] = useState<{ byoa: Array<{ key: string; label: string }>; t3: Array<{ id: string; label: string; projects?: Array<{ key: string; label: string }>; error?: string }> } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!agents.some((agent) => agent.id === agentId)) setAgentId(agents[0]?.id ?? '')
+  }, [agents, agentId])
+  useEffect(() => {
+    if (!agentId) return
+    let live = true
+    void api.listCodingProjects(room.id, agentId).then((next) => {
+      if (!live) return
+      setResources(next)
+      const firstServer = next.t3.find((server) => server.projects?.length)
+      if (resource === 'server' && firstServer) {
+        setServerId(firstServer.id)
+        setProject(firstServer.projects?.[0]?.key ?? '')
+      } else if (resource === 'local' && !project) {
+        setProject(next.byoa[0]?.key ?? '')
+      }
+    }).catch((e) => { if (live) setError(errorMessage(e)) })
+    return () => { live = false }
+  }, [room.id, agentId])
+  const serverProjects = resources?.t3.find((server) => server.id === serverId)?.projects ?? []
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!agentId || !project.trim() || !title.trim() || !prompt.trim()) return
+    setBusy(true); setError(null)
+    try {
+      await api.launchCoding(room.id, { agentId, resource, serverId: resource === 'server' ? serverId : undefined, project: project.trim(), title: title.trim(), prompt: prompt.trim(), engine: resource === 'local' ? engine : undefined })
+      setPrompt('')
+      await onLaunched()
+      haptic('success')
+    } catch (e) { setError(errorMessage(e)); haptic('error') } finally { setBusy(false) }
+  }
+  return (
+    <form className="nx-coding-launch" onSubmit={(event) => void submit(event)}>
+      <div className="nx-coding-launch__head"><b>{t('coding.launchTitle')}</b><span>{t('coding.launchHint')}</span></div>
+      <div className="nx-coding-launch__grid">
+        <label className="nx-field"><span className="nx-field__label">{t('coding.launchAgent')}</span><select className="nx-input" value={agentId} onChange={(e) => setAgentId(e.target.value)}>{agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}</select></label>
+        <label className="nx-field"><span className="nx-field__label">{t('coding.launchResource')}</span><select className="nx-input" value={resource} onChange={(e) => { const next = e.target.value as 'server' | 'local'; setResource(next); setProject(''); if (next === 'server') setServerId(resources?.t3.find((s) => s.projects?.length)?.id ?? '') }}><option value="local">{t('coding.resourceLocal')}</option><option value="server">{t('coding.resourceServer')}</option></select></label>
+        {resource === 'server' && <label className="nx-field"><span className="nx-field__label">{t('coding.launchServer')}</span><select className="nx-input" value={serverId} onChange={(e) => { setServerId(e.target.value); setProject(resources?.t3.find((s) => s.id === e.target.value)?.projects?.[0]?.key ?? '') }}>{(resources?.t3 ?? []).map((server) => <option key={server.id} value={server.id}>{server.label}</option>)}</select></label>}
+        {resource === 'local' && <label className="nx-field"><span className="nx-field__label">{t('coding.launchEngine')}</span><select className="nx-input" value={engine} onChange={(e) => setEngine(e.target.value)}><option value="claude">Claude Code</option><option value="codex">Codex</option></select></label>}
+        <label className="nx-field"><span className="nx-field__label">{t('coding.launchProject')}</span><input className="nx-input nx-mono" value={project} onChange={(e) => setProject(e.target.value)} placeholder={resource === 'local' ? 'project key or https://github.com/owner/repo' : 'Server project key'} list="cumora-coding-projects" /></label>
+        <label className="nx-field"><span className="nx-field__label">{t('coding.launchTitleField')}</span><input className="nx-input" value={title} onChange={(e) => setTitle(e.target.value)} /></label>
+      </div>
+      <datalist id="cumora-coding-projects">{(resource === 'local' ? resources?.byoa ?? [] : serverProjects).map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</datalist>
+      <label className="nx-field"><span className="nx-field__label">{t('coding.launchPrompt')}</span><textarea className="nx-input nx-coding-launch__prompt" value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder={t('coding.launchPromptPh')} rows={3} /></label>
+      {error && <p className="nx-field__error" role="alert">{error}</p>}
+      <button type="submit" className="nx-btn nx-btn--primary" disabled={busy || !agentId || !project.trim() || !title.trim() || !prompt.trim()}>{busy && <Spinner />}{t('coding.launch')}</button>
+    </form>
+  )
+}
+
 export function CodingTab({ c, phone }: { c: Conversation; phone: boolean }) {
   const t = useT()
   const route = useRoute()
@@ -725,10 +788,13 @@ export function CodingTab({ c, phone }: { c: Conversation; phone: boolean }) {
 
   if (groups.length === 0) {
     return (
-      <div className="nx-empty">
-        <b>{t('coding.empty')}</b>
-        <span>{t('coding.emptyBody')}</span>
-        <code className="nx-coding-empty__cmd nx-mono">cumora agent computer project add my-repo /path/to/repo</code>
+      <div className="nx-coding-tab">
+        <CodingLaunchForm room={c} agents={agents} onLaunched={reload} />
+        <div className="nx-empty">
+          <b>{t('coding.empty')}</b>
+          <span>{t('coding.emptyBody')}</span>
+          <code className="nx-coding-empty__cmd nx-mono">cumora agent computer project add my-repo /path/to/repo</code>
+        </div>
       </div>
     )
   }
@@ -736,6 +802,7 @@ export function CodingTab({ c, phone }: { c: Conversation; phone: boolean }) {
   const showAgent = agents.length > 1
   return (
     <div className="nx-coding-tab">
+      <CodingLaunchForm room={c} agents={agents} onLaunched={reload} />
       {error && <p className="nx-field__error" role="alert">{error}</p>}
       <div className="nx-coding-list">
         {groups.map((g) => (

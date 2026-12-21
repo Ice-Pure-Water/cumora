@@ -2552,6 +2552,34 @@ export function registerCodingRoutes(api: Router, auth: {
     const { companyId, userId } = await auth.requireCompany(req)
     res.json({ sessions: await listCoding(companyId, userId, String(req.params.id)) })
   })
+  api.get('/conversations/:id/coding/projects', async (req: AuthRequest, res: Response) => {
+    const { companyId, userId } = await auth.requireCompanyRole(req)
+    const agentId = typeof req.query.agentId === 'string' ? req.query.agentId : ''
+    if (!agentId) throw new HttpError(400, 'agentId is required')
+    const exists = await pool.query(
+      `SELECT 1 FROM participants WHERE id = $1 AND company_id = $2 AND kind = 'agent' AND departed_at IS NULL`,
+      [agentId, companyId],
+    )
+    if (!exists.rowCount) throw new HttpError(404, 'agent not found')
+    return res.json(await listProjects({ companyId, agentId }, String(req.params.id)))
+  })
+  api.post('/conversations/:id/coding/launch', async (req: AuthRequest, res: Response) => {
+    const { companyId } = await auth.requireCompanyRole(req)
+    const body = (req.body ?? {}) as Record<string, unknown>
+    const agentId = lineField(body.agentId, 128, 'agentId')
+    const project = lineField(body.project, 512, 'project')
+    const title = lineField(body.title, 160, 'title')
+    const prompt = promptText(body.prompt)
+    const resource = body.resource === 'server' ? 'server' : 'local'
+    const engine = body.engine === undefined ? undefined : lineField(body.engine, 64, 'engine')
+    const server = resource === 'server' ? lineField(body.serverId, 64, 'serverId') : undefined
+    const exists = await pool.query(
+      `SELECT 1 FROM participants WHERE id = $1 AND company_id = $2 AND kind = 'agent' AND departed_at IS NULL`,
+      [agentId, companyId],
+    )
+    if (!exists.rowCount) throw new HttpError(404, 'agent not found')
+    res.status(201).json(await launch({ companyId, agentId }, String(req.params.id), { project, title, prompt, engine, server }))
+  })
   api.get('/coding/sessions/:id', async (req: AuthRequest, res: Response) => {
     const { companyId, userId } = await auth.requireCompany(req)
     res.json(await readCoding(companyId, userId, String(req.params.id)))
