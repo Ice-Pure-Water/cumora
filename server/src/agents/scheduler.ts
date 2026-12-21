@@ -23,6 +23,7 @@
 import { pool } from '../db/pool.js'
 import { env } from '../env.js'
 import { CH_MESSAGE_NEW, CH_POLLS, CH_TYPING, publish, redis, sub, type MessageNewEvent, type PollUpdatedEvent } from '../redis.js'
+import type { TaskExecutionPlan } from '../../../shared/task-execution.js'
 import { notifyAlert } from '../alerting.js'
 import { ensurePod } from './runtime/orchestrator.js'
 import {
@@ -65,6 +66,7 @@ export interface SteerWakePayload {
    *  being dropped as "untagged". Sourced from the message-new event. Optional
    *  only so test fixtures can omit it; the production wake() path always sets it. */
   companyId?: string
+  executionPlan?: TaskExecutionPlan | null
 }
 
 type WakeReason = 'message.new' | 'idle' | 'manual' | 'background_scan' | 'poll.updated'
@@ -799,7 +801,7 @@ async function wake(payload: MessageNewEvent): Promise<void> {
   let steerPayload: SteerWakePayload | null = null
   if (messageKind !== 'system' && messageBody && messageBody.length > 0) {
     const authorName = await resolveAuthorName(authorId)
-    steerPayload = { messageId, conversationId, authorName, body: messageBody, companyId: payload.companyId ?? '' }
+    steerPayload = { messageId, conversationId, authorName, body: messageBody, companyId: payload.companyId ?? '', executionPlan: payload.message.executionPlan ?? null }
   }
 
   const { rows: convoRows } = await pool.query<{

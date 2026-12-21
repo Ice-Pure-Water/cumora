@@ -2,6 +2,7 @@ import { getActiveCompanyId, getAuthToken, useAuth } from '@/stores/auth'
 import type { EngineUpdate } from '../../shared/engine-update'
 import type { GithubAuthJob } from '../../shared/github-auth'
 import type { AttachmentDescriptor } from '../../shared/attachments'
+import type { TaskExecutionPlan } from '../../shared/task-execution'
 import type { HostInfo } from '../../shared/host-info'
 import type { AgentRequestStyle } from '../../shared/agentChange'
 import type { CodingPublishAction, CodingSession, CodingStopMode, CodingTimeouts, CodingWorkSummary } from '../../shared/coding'
@@ -154,6 +155,7 @@ export async function http<T>(path: string, init?: RequestInit): Promise<T> {
 
 export interface ApiMessage extends Message {
   sequence: number
+  executionPlan?: TaskExecutionPlan | null
   /** Older reads and WS frames still carry the singular column value. */
   attachments?: readonly AttachmentDescriptor[]
   reactions?: Array<{ emoji: string; count: number; mine?: boolean; users?: string[] }>
@@ -1326,6 +1328,7 @@ export const api = {
      *  tempId). The server persists it and returns the original message when
      *  the same send is retried. */
     clientId?: string | null,
+    executionPlan?: TaskExecutionPlan | null,
   ) =>
     http<{ id: string; sequence: number }>(`/conversations/${encodeURIComponent(conversationId)}/messages`, {
       method: 'POST',
@@ -1334,6 +1337,7 @@ export const api = {
         attachments: attachments?.length ? attachments : undefined,
         quotedMessageId: quotedMessageId ?? undefined,
         clientId: clientId ?? undefined,
+        executionPlan: executionPlan ?? undefined,
       }),
     }),
   /* ============== Polls ====================================================
@@ -1680,6 +1684,9 @@ export const api = {
   deleteDocument: (id: string) =>
     http<{ ok: boolean }>(`/documents/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   /* ============== Coding Machines ============== */
+  listExecutionResources: (conversationId: string) =>
+    http<{ engines: Array<{ id: string; label: string; resource: 'server' | 'local'; computerId?: string; serverId?: string; models: Array<{ id: string; label: string }> }>; agents: Array<{ id: string; name: string; role?: string | null }> }>(
+      `/conversations/${encodeURIComponent(conversationId)}/execution-resources`),
   listCodingSessions: (conversationId: string) =>
     http<{ sessions: CodingSession[] }>(`/conversations/${encodeURIComponent(conversationId)}/coding`),
   listCodingProjects: (conversationId: string, agentId?: string) =>

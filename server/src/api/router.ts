@@ -87,6 +87,7 @@ import {
   parseRequestId, requestHash,
 } from '../idempotent-create.js'
 import { mentionPattern } from '../../../shared/mentions.js'
+import { normalizeTaskExecutionPlan } from '../../../shared/task-execution.js'
 import { isValidCodingTimeoutSec } from '../../../shared/coding.js'
 import { normalizeAttachments, type AttachmentDescriptor } from '../../../shared/attachments.js'
 import { computerSupportsCapability, restrictHostInfo, sanitizeHostInfo } from '../../../shared/host-info.js'
@@ -4249,6 +4250,7 @@ api.get('/conversations/:id/messages', async (req, res) => {
           m.id, m.conversation_id AS "conversationId",
           m.author_id AS "authorId", m.kind, m.body, m.sequence,
           m.client_id AS "clientId",
+          m.execution_plan AS "executionPlan",
           m.tool, COALESCE(m.attachments->0, m.attachment) AS attachment,
           COALESCE(m.attachments, CASE WHEN m.attachment IS NULL THEN '[]'::jsonb
                                       ELSE jsonb_build_array(m.attachment) END) AS attachments,
@@ -4547,6 +4549,13 @@ api.post('/conversations/:id/messages', async (req, res) => {
     return
   }
   const clientId = typeof rawClientId === 'string' ? rawClientId : null
+  const executionPlan = req.body?.executionPlan === undefined
+    ? null
+    : normalizeTaskExecutionPlan(req.body.executionPlan)
+  if (req.body?.executionPlan !== undefined && !executionPlan) {
+    res.status(400).json({ error: 'invalid executionPlan' })
+    return
+  }
 
   let deliveryMessageId: string | undefined
   let responseFinished = false
@@ -4629,7 +4638,7 @@ api.post('/conversations/:id/messages', async (req, res) => {
 
   const draft: TextMessageDraft = {
     conversationId: id, companyId: tenant, authorId: me,
-    body, attachments, quotedMessageId, clientId,
+    body, attachments, quotedMessageId, clientId, executionPlan,
   }
   let written: InsertedTextMessage | undefined
   const client = await pool.connect()
@@ -5293,6 +5302,7 @@ api.get('/conversations/:id/messages/:rootId/replies', async (req, res) => {
       `SELECT
           m.id, m.conversation_id AS "conversationId",
           m.author_id AS "authorId", m.kind, m.body, m.sequence,
+          m.execution_plan AS "executionPlan",
           m.tool, COALESCE(m.attachments->0, m.attachment) AS attachment,
           COALESCE(m.attachments, CASE WHEN m.attachment IS NULL THEN '[]'::jsonb
                                       ELSE jsonb_build_array(m.attachment) END) AS attachments,

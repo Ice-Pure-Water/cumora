@@ -28,6 +28,8 @@ import { mentionAt, mentionTrigger, slashAt, slashMatches, withMention, type Men
 import { EmojiPicker } from './EmojiPicker'
 import { mentionPicks, pickIndex, pickKey, type MentionPick } from './mentionPicks'
 import { WorkingHeads } from './WorkingHeads'
+import { ExecutionBar } from './ExecutionBar'
+import type { TaskExecutionPlan } from '../../../shared/task-execution'
 
 /** Enter sends and Shift+Enter breaks a line, on a phone's Return key too.
  *  A sending key's default is prevented here. */
@@ -103,6 +105,7 @@ export function Composer({ convoId, threadRootId = null, phone = false, onSent }
   const [poll, setPoll] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [emoji, setEmoji] = useState(false)
+  const [executionPlan, setExecutionPlan] = useState<TaskExecutionPlan | null>(null)
   const plus = useMenu()
   const finishTyping = useTypingSignal(convoId, draft.text, !isThread)
   // A file still uploading or one that failed holds the send: the message
@@ -119,6 +122,7 @@ export function Composer({ convoId, threadRootId = null, phone = false, onSent }
     setSlash(null)
     setPoll(false)
     setEmoji(false)
+    setExecutionPlan(null)
     if (!coarse) requestAnimationFrame(() => editor.current?.focus())
   }, [scope, coarse])
 
@@ -204,7 +208,7 @@ export function Composer({ convoId, threadRootId = null, phone = false, onSent }
     if (!canSend) return
     haptic('sent')
     finishTyping()
-    void sendUserMessage(convoId, text, files.ready, isThread ? threadRootId : replyingId)
+    void sendUserMessage(convoId, text, files.ready, isThread ? threadRootId : replyingId, undefined, executionPlan)
     setDraft(() => EMPTY_DRAFT)
     files.clear()
     editor.current?.setValue('')
@@ -287,6 +291,7 @@ export function Composer({ convoId, threadRootId = null, phone = false, onSent }
         if (canAttach) files.add(Array.from(e.dataTransfer.files ?? []))
       }}
     >
+      {!isThread && convo && <ExecutionBar conversation={convo} onChange={setExecutionPlan} />}
       <AnimatePresence initial={false}>
         {(replying || files.items.length > 0 || files.skipped) && (
           <motion.div

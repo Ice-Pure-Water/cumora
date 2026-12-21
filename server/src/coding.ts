@@ -2628,6 +2628,23 @@ export function registerCodingRoutes(api: Router, auth: {
     return rows[0].id
   }
 
+  api.get('/conversations/:id/execution-resources', async (req: AuthRequest, res: Response) => {
+    const { companyId } = await auth.requireCompanyRole(req)
+    const room = String(req.params.id)
+    const agentId = await agentForRoom(companyId, room, req.query.agentId)
+    const resources = await listProjects({ companyId, agentId }, room)
+    const { rows: agents } = await pool.query<{ id: string; name: string; role: string | null }>(
+      `SELECT p.id, p.name, p.role
+         FROM conversation_members cm
+         JOIN participants p ON p.id = cm.participant_id AND p.company_id = cm.company_id
+        WHERE cm.conversation_id = $1 AND cm.company_id = $2
+          AND p.kind = 'agent' AND p.departed_at IS NULL
+        ORDER BY p.name`,
+      [room, companyId],
+    )
+    return res.json({ engines: resources.engines, agents })
+  })
+
   api.get('/conversations/:id/coding/projects', async (req: AuthRequest, res: Response) => {
     const { companyId } = await auth.requireCompanyRole(req)
     const agentId = await agentForRoom(companyId, String(req.params.id), req.query.agentId)

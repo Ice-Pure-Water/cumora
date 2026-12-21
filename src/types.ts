@@ -1,5 +1,6 @@
 import type { AttachmentDescriptor } from '../shared/attachments'
 import type { HostInfo } from '../shared/host-info'
+import type { TaskExecutionPlan } from '../shared/task-execution'
 
 export type AgentRole = 'researcher' | 'designer' | 'engineer' | 'pm' | 'brand' | 'ops'
 export type ParticipantKind = 'agent' | 'human'
@@ -324,6 +325,7 @@ export interface Message {
   /** When the message was written, as an ISO timestamp: the server's time,
    *  or the send time on a message still on its way. */
   createdAt?: string
+  executionPlan?: TaskExecutionPlan | null
   reactions?: ReactionEntry[]
   /** for tool messages */
   tool?: {

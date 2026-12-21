@@ -30,6 +30,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import type { Response } from 'express'
+import type { TaskExecutionPlan } from '../../../../shared/task-execution.js'
 import { redis, sub as redisSub } from '../../redis.js'
 
 /** Discriminated union of all event types the bus carries.
@@ -125,6 +126,7 @@ interface WakeKindSteer {
   authorName: string
   /** The raw message body the model needs to see. */
   body: string
+  executionPlan?: TaskExecutionPlan | null
 }
 
 /** Per-agent Redis channel. Keep the prefix short — every PUBLISH

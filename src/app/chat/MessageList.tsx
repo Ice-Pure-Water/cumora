@@ -411,6 +411,13 @@ export const Bubble = memo(function Bubble({ msg, author, mine, pos, stamp, fres
             {hasText && <div className="nx-bubble__text"><RichBody body={msg.body} conversationId={msg.conversationId} /></div>}
             {msg.kind === 'poll' && <PollBubble msg={msg} />}
             {msg.attachments && msg.attachments.length > 0 && <Attachments list={msg.attachments} />}
+            {msg.executionPlan?.profiles?.length && (
+              <div className="nx-execution-receipt">
+                {msg.executionPlan.profiles.map((profile) => (
+                  <span key={profile.botId} className="nx-mono">@{profile.botId}{profile.engine ? ` · ${profile.engine}` : ''}{profile.model ? ` · ${profile.model}` : ''}</span>
+                ))}
+              </div>
+            )}
           </div>
           {hasText && <CopyText text={msg.body} />}
           <div className="nx-msg__tools" role="toolbar" aria-label={t('msg.actions')}>

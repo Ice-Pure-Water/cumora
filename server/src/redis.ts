@@ -1,6 +1,7 @@
 import IORedis from 'ioredis'
 import type { AskKind, OpenAskCounts, PublicAsk } from './asks.js'
 import { env } from './env.js'
+import type { TaskExecutionPlan } from '../../shared/task-execution.js'
 
 // When the agent runtime is in http mode (pod talking to a remote
 // server), Redis is never used from this process — every pub/sub flows
@@ -109,6 +110,7 @@ export interface MessageNewEvent extends TenantTagged {
      *  optimistic bubble when the WS event races the POST response — id
      *  alone can't match because the optimistic is keyed by tempId. */
     clientId?: string
+    executionPlan?: TaskExecutionPlan
     /** Durable one-shot recipient for membership departure notices. The
      * scheduler verifies this value against the persisted message before
      * adding it to wake fan-out. */

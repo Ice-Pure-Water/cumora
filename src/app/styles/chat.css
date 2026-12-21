@@ -1045,6 +1045,16 @@
 }
 /* The keyboard covers the bottom safe area; lift by what it hides (iOS). */
 body.keyboard-open .nx-chat__composer { padding-bottom: calc(8px + var(--nx-kb)); }
+.nx-execution-receipt { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; color: var(--muted-foreground); font-size: 10px; }
+.nx-execution-receipt span { padding: 2px 5px; border-radius: 5px; background: var(--muted); }
+.nx-execution-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 10px; margin-bottom: 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); color: var(--muted-foreground); font-size: 12px; }
+.nx-execution-bar__controls { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; }
+.nx-execution-bar__label { font-weight: 600; color: var(--foreground); white-space: nowrap; }
+.nx-execution-bar__select { height: 28px; min-width: 0; flex: 1 1 130px; padding: 2px 24px 2px 8px; font-size: 12px; }
+.nx-execution-bar__bots { display: flex; gap: 3px; max-width: 100%; overflow-x: auto; }
+.nx-execution-bar__bots button { border: 0; border-radius: 6px; padding: 4px 7px; color: var(--muted-foreground); background: transparent; cursor: pointer; }
+.nx-execution-bar__bots button[aria-selected="true"] { background: var(--accent); color: var(--foreground); font-weight: 600; }
+.nx-execution-bar__hint { width: 100%; color: var(--muted-foreground); }
 .nx-composer {
   position: relative;
   max-width: 788px;

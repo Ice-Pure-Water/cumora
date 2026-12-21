@@ -5,6 +5,7 @@ import type { AskKind } from './asks.js'
 import { CH_MESSAGE_NEW, type MessageNewEvent } from './redis.js'
 import { enqueueBroadcast } from './realtime-outbox.js'
 import { dispatchMessagePush } from './push.js'
+import type { TaskExecutionPlan } from '../../shared/task-execution.js'
 
 export class HttpError extends Error {
   constructor(public status: number, message: string) { super(message) }
@@ -22,6 +23,7 @@ export interface TextMessageDraft {
   attachments: readonly AttachmentDescriptor[]
   quotedMessageId: string | null
   clientId: string | null
+  executionPlan?: TaskExecutionPlan | null
 }
 
 export async function lockAuthorAndRoom(
@@ -60,7 +62,7 @@ export async function lockAuthorAndRoom(
 
 export async function insertTextMessage(
   client: PoolClient,
-  { conversationId: id, companyId: tenant, authorId: me, body, attachments, quotedMessageId, clientId }: TextMessageDraft,
+  { conversationId: id, companyId: tenant, authorId: me, body, attachments, quotedMessageId, clientId, executionPlan }: TextMessageDraft,
 ) {
   const attachment = attachments[0] ?? null
   let quotedSummary: {
@@ -115,8 +117,8 @@ export async function insertTextMessage(
   const inserted = await client.query<{ id: string; sequence: number }>(
     `INSERT INTO messages
        (id, conversation_id, author_id, kind, body, sequence, attachment, attachments,
-        quoted_message_id, company_id, client_id)
-     VALUES ($1,$2,$3,'text',$4,$5,$6::jsonb,$7::jsonb,$8,$9,$10)
+        quoted_message_id, company_id, client_id, execution_plan)
+     VALUES ($1,$2,$3,'text',$4,$5,$6::jsonb,$7::jsonb,$8,$9,$10,$11::jsonb)
      ON CONFLICT (conversation_id, author_id, client_id) WHERE client_id IS NOT NULL
      DO NOTHING
      RETURNING id, sequence`,
@@ -124,7 +126,7 @@ export async function insertTextMessage(
       proposedMessageId, id, me, body, sequence,
       attachment ? JSON.stringify(attachment) : null,
       JSON.stringify(attachments),
-      resolvedQuotedId, tenant, clientId,
+      resolvedQuotedId, tenant, clientId, executionPlan ? JSON.stringify(executionPlan) : null,
     ],
   )
   const persisted = inserted.rows[0] ?? (clientId
@@ -143,7 +145,7 @@ export type InsertedTextMessage = Awaited<ReturnType<typeof insertTextMessage>>
 
 export async function announceTextMessage(
   client: PoolClient,
-  { conversationId: id, companyId: tenant, authorId: me, body, attachments, clientId }: TextMessageDraft,
+  { conversationId: id, companyId: tenant, authorId: me, body, attachments, clientId, executionPlan }: TextMessageDraft,
   { persisted, resolvedQuotedId, quotedSummary }: InsertedTextMessage,
   answersAsk?: MessageNewEvent['message']['answersAsk'],
 ): Promise<void> {
@@ -167,6 +169,7 @@ export async function announceTextMessage(
       quoted: quotedSummary ?? undefined,
       answersAsk,
       clientId: clientId ?? undefined,
+      executionPlan: executionPlan ?? undefined,
     },
   })
 }

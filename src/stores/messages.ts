@@ -5,6 +5,7 @@ import { api, ApiError, ws, type ApiAttachment, type AskOutcome, type WsEvent, t
 import { attachmentsFromMessage, apiAttachmentsFromMessage } from '@/lib/messageAttachments'
 import { dropRoom, selectedRoom } from '@/app/router'
 import { getMeId } from '@/stores/auth'
+import type { TaskExecutionPlan } from '../../shared/task-execution'
 
 /** Default page size for both initial load and "load older". Matches the
  *  server's default cap; keep these in sync. */
@@ -685,6 +686,7 @@ export async function sendUserMessage(
   attachments: readonly ApiAttachment[] = [],
   quotedMessageId?: string | null,
   clientId = newTempId(),
+  executionPlan?: TaskExecutionPlan | null,
 ): Promise<void> {
   const v = body.trim()
   if (!v && attachments.length === 0) return
@@ -692,7 +694,7 @@ export async function sendUserMessage(
   // Without a signed-in user we can't paint an optimistic bubble (no authorId
   // to attribute it to). Fall back to the old fire-and-forget path.
   if (!meId) {
-    try { await api.sendMessage(convoId, v, attachments, quotedMessageId ?? null) }
+    try { await api.sendMessage(convoId, v, attachments, quotedMessageId ?? null, undefined, executionPlan) }
     catch (err) { console.warn('[messages] send failed', err) }
     return
   }
@@ -761,7 +763,7 @@ export async function sendUserMessage(
   }))
 
   try {
-    const { id: realId } = await api.sendMessage(convoId, v, attachments, quotedMessageId ?? null, clientId)
+    const { id: realId } = await api.sendMessage(convoId, v, attachments, quotedMessageId ?? null, clientId, executionPlan)
     // Reconcile the temp bubble with the server. Either the WS `message.new`
     // already raced ahead of us (real id already in the list → drop the temp)
     // or it hasn't (rename temp → real id so the eventual WS event dedupes
