@@ -67,6 +67,14 @@ export const en = {
   'auth.continueWithGoogle': 'Continue with Google',
   'auth.continueWithGithub': 'Continue with GitHub',
   'auth.continueWithGitlab': 'Continue with GitLab',
+  'auth.orContinueWith': 'or continue with',
+  'auth.email': 'Email',
+  'auth.password': 'password',
+  'auth.displayName': 'Display name (optional)',
+  'auth.signIn': 'Sign in',
+  'auth.signUp': 'Create account',
+  'auth.needAccount': "Don't have an account? Create one",
+  'auth.haveAccount': 'Already have an account? Sign in',
   // Local email + password — self-hosted servers with no OAuth provider.
   // ─── web landing (app.cumora.ai) ──────────────────────────────────
   'web.desktopApp': 'Cumora is a desktop app',

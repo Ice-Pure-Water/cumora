@@ -109,13 +109,15 @@ export function useSignIn(invite: string | null) {
 }
 
 /** Google, GitHub, GitLab when the server offers it, and Apple in the iOS app. */
-export function ProviderButtons({ signIn, gitlab, apple = true }: {
+export function ProviderButtons({ signIn, providers, gitlab, apple = true }: {
   signIn: ReturnType<typeof useSignIn>
-  gitlab: boolean
+  providers?: string[]
+  gitlab?: boolean
   apple?: boolean
 }) {
   const t = useT()
   const { busy, go, goApple } = signIn
+  const available = providers ?? ['google', 'github', ...(gitlab ? ['gitlab'] : [])]
   const button = (provider: Provider, label: string, mark: JSX.Element, onClick: () => void) => (
     <button
       type="button"
@@ -132,9 +134,9 @@ export function ProviderButtons({ signIn, gitlab, apple = true }: {
   return (
     <div className="nx-signin__providers">
       {apple && isCapacitorIOS && nativePlatform() === 'ios' && button('apple', t('auth.continueWithApple'), <AppleMark />, () => void goApple())}
-      {button('google', t('auth.continueWithGoogle'), <GoogleMark />, () => go('google'))}
-      {button('github', t('auth.continueWithGithub'), <GitHubMark />, () => go('github'))}
-      {gitlab && button('gitlab', t('auth.continueWithGitlab'), <GitLabMark />, () => go('gitlab'))}
+      {available.includes('google') && button('google', t('auth.continueWithGoogle'), <GoogleMark />, () => go('google'))}
+      {available.includes('github') && button('github', t('auth.continueWithGithub'), <GitHubMark />, () => go('github'))}
+      {available.includes('gitlab') && button('gitlab', t('auth.continueWithGitlab'), <GitLabMark />, () => go('gitlab'))}
     </div>
   )
 }

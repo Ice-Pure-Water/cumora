@@ -1511,7 +1511,7 @@ export const api = {
     http<ApiConveneTranscript[]>(`/convene/${encodeURIComponent(sessionId)}/transcript`),
   /** Browser sign-in providers this deployment has credentials for. Used to
    *  avoid rendering a button that can only 503. */
-  authProviders: () => http<{ providers: string[] }>('/auth/providers'),
+  authProviders: () => http<{ providers: string[]; methods?: string[] }>('/auth/providers'),
   getPreferences: () => http<Record<string, unknown>>('/me/preferences'),
   putPreferences: (prefs: Record<string, unknown>) =>
     http<{ ok: boolean }>('/me/preferences', { method: 'PUT', body: JSON.stringify(prefs) }),

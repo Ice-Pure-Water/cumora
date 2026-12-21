@@ -90,6 +90,15 @@
 .nx-entry__loading { display: grid; color: var(--muted-foreground); animation: nx-fade var(--duration-fast) var(--ease-smooth-out) 400ms both; }
 
 /* ── Provider buttons ────────────────────────────────────────────── */
+.nx-signin__local { display: flex; flex-direction: column; gap: 10px; width: 100%; margin-top: 16px; }
+.nx-signin__field { display: flex; flex-direction: column; gap: 6px; color: var(--muted-foreground); font-size: var(--text-caption); text-align: left; }
+.nx-signin__field input { width: 100%; height: 42px; padding: 0 12px; border: 1px solid var(--input); border-radius: var(--radius); background: var(--card); color: var(--foreground); font: 400 var(--text-body) / 1 var(--font-sans); outline: none; }
+.nx-signin__field input:focus { border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in oklch, var(--ring) 18%, transparent); }
+.nx-signin__field input:disabled { opacity: 0.6; }
+.nx-signin__submit { width: 100%; height: 42px; border: 0; border-radius: var(--radius); background: var(--primary); color: var(--primary-foreground); font: 600 var(--text-title) / 1 var(--font-sans); }
+.nx-signin__submit:disabled { opacity: 0.6; }
+.nx-signin__mode { border: 0; background: none; color: var(--muted-foreground); font-size: var(--text-caption); }
+.nx-signin__mode:hover { color: var(--foreground); text-decoration: underline; }
 .nx-signin__providers { display: flex; flex-direction: column; gap: 8px; width: 100%; margin-top: 16px; }
 .nx-signin__provider {
   display: flex;

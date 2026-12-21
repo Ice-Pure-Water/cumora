@@ -70,6 +70,14 @@ export const ko: Record<keyof typeof en, string> = {
   'auth.continueWithGoogle': 'Google로 계속하기',
   'auth.continueWithGithub': 'GitHub으로 계속하기',
   'auth.continueWithGitlab': 'GitLab으로 계속하기',
+  'auth.orContinueWith': '또는 다음으로 계속하기',
+  'auth.email': '이메일',
+  'auth.password': '비밀번호',
+  'auth.displayName': '표시 이름 (선택 사항)',
+  'auth.signIn': '로그인',
+  'auth.signUp': '계정 만들기',
+  'auth.needAccount': '계정이 없나요? 만들기',
+  'auth.haveAccount': '이미 계정이 있나요? 로그인',
 
   // ─── web landing (app.cumora.ai) ──────────────────────────────────
   'auth.signingIn': '로그인하는 중…',
