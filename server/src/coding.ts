@@ -2669,6 +2669,33 @@ export function registerCodingRoutes(api: Router, auth: {
     const { companyId, userId } = await auth.requireCompany(req)
     res.json({ sessions: await listCoding(companyId, userId, String(req.params.id)) })
   })
+  api.get('/conversations/:id/tasks', async (req: AuthRequest, res: Response) => {
+    const { companyId, userId } = await auth.requireCompany(req)
+    const { rows } = await pool.query(
+      `SELECT t.id, t.company_id AS "companyId", t.conversation_id AS "conversationId",
+              t.source_message_id AS "sourceMessageId", t.project_id AS "projectId",
+              t.primary_bot_id AS "primaryBotId", t.execution_plan AS "executionPlan",
+              t.delivery_target AS "deliveryTarget", t.status, t.result, t.error,
+              t.created_at AS "createdAt", t.started_at AS "startedAt", t.finished_at AS "finishedAt",
+              t.updated_at AS "updatedAt",
+              COALESCE((
+                SELECT jsonb_agg(jsonb_build_object(
+                  'id', s.id, 'taskId', s.task_id, 'botId', s.bot_id, 'resourceId', s.resource_id,
+                  'engine', s.engine, 'model', s.model, 'status', s.status,
+                  'attempt', s.attempt, 'leaseId', s.lease_id,
+                  'leaseExpiresAt', s.lease_expires_at, 'result', s.result, 'error', s.error,
+                  'createdAt', s.created_at, 'startedAt', s.started_at, 'finishedAt', s.finished_at
+                ) ORDER BY s.created_at)
+                  FROM task_segments s WHERE s.task_id = t.id
+              ), '[]'::jsonb) AS segments
+         FROM tasks t
+        WHERE t.company_id = $1 AND t.conversation_id = $2
+        ORDER BY t.created_at DESC
+        LIMIT 50`,
+      [companyId, String(req.params.id)],
+    )
+    res.json({ tasks: rows })
+  })
   const agentForRoom = async (companyId: string, room: string, requested?: unknown, prompt?: string): Promise<string> => {
     const requestedId = typeof requested === 'string' && requested.trim() ? requested.trim() : null
     const terms = (prompt ?? '').toLowerCase().split(/[^a-z0-9\u4e00-\u9fff]+/).filter((term) => term.length >= 2).slice(0, 12)
@@ -2734,6 +2761,11 @@ export function registerCodingRoutes(api: Router, auth: {
           WHERE s.company_id = $1 AND s.status = 'queued'
             AND (s.resource_id IS NULL OR s.resource_id = $2)
             AND (s.engine IS NULL OR s.engine = ANY($3::text[]))
+            AND (
+              SELECT COUNT(*) FROM task_segments active
+               WHERE active.bot_id = s.bot_id AND active.company_id = s.company_id
+                 AND active.status IN ('claimed','running')
+            ) < 4
           ORDER BY (s.resource_id = $2) DESC, s.created_at
           LIMIT 1 FOR UPDATE SKIP LOCKED`,
         [companyId, resourceId, rawEngines],

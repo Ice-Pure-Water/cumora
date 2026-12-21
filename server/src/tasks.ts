@@ -77,8 +77,42 @@ async function finishServerSegment(segment: { id: string; task_id: string; compa
   )
 }
 
+async function reclaimStaleSegmentLeases(): Promise<number> {
+  const { rowCount } = await pool.query(
+    `UPDATE task_segments
+        SET status = 'queued', lease_id = NULL, lease_expires_at = NULL, updated_at = now(),
+            error = 'lease expired and was reclaimed; the worker did not report a result'
+      WHERE status IN ('claimed','running')
+        AND lease_expires_at IS NOT NULL
+        AND lease_expires_at < now()`,
+  )
+  const reclaimed = rowCount ?? 0
+  if (reclaimed > 0) {
+    await pool.query(
+      `UPDATE tasks t
+          SET status = CASE
+            WHEN EXISTS (SELECT 1 FROM task_segments s WHERE s.task_id = t.id AND s.status IN ('queued','claimed','running','waiting')) THEN 'running'
+            WHEN EXISTS (SELECT 1 FROM task_segments s WHERE s.task_id = t.id AND s.status = 'failed') THEN 'failed'
+            ELSE 'completed'
+          END,
+              updated_at = now()
+        WHERE EXISTS (SELECT 1 FROM task_segments s WHERE s.task_id = t.id AND s.lease_id IS NULL AND s.status = 'queued' AND s.error IS NOT NULL)`,
+    )
+  }
+  return reclaimed
+}
+
 async function tick(): Promise<void> {
   if (stopped || inFlight) return
+  // Reclaim leases from workers that went away before we try to claim new work.
+  try {
+    const reclaimed = await reclaimStaleSegmentLeases()
+    if (reclaimed > 0) {
+      console.warn(`[tasks] reclaimed ${reclaimed} expired Segment lease(s)`)
+    }
+  } catch (error) {
+    console.warn('[tasks] Segment lease reclamation failed', error instanceof Error ? error.message : error)
+  }
   const segment = await claimServerSegment().catch((error) => {
     console.warn('[tasks] Server Segment claim failed', error instanceof Error ? error.message : error)
     return null

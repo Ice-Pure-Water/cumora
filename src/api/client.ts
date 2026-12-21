@@ -1687,6 +1687,40 @@ export const api = {
   deleteDocument: (id: string) =>
     http<{ ok: boolean }>(`/documents/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   /* ============== Coding Machines ============== */
+  listConversationTasks: (conversationId: string) =>
+    http<{ tasks: Array<{
+      id: string
+      conversationId: string
+      sourceMessageId?: string | null
+      projectId?: string | null
+      primaryBotId?: string | null
+      executionPlan?: unknown
+      deliveryTarget?: Record<string, unknown>
+      status: string
+      result?: unknown
+      error?: string | null
+      createdAt: string
+      startedAt?: string | null
+      finishedAt?: string | null
+      segments: Array<{
+        id: string
+        taskId: string
+        botId: string
+        resourceId?: string | null
+        engine?: string | null
+        model?: string | null
+        status: string
+        attempt: number
+        leaseId?: string | null
+        leaseExpiresAt?: string | null
+        result?: unknown
+        error?: string | null
+        createdAt: string
+        startedAt?: string | null
+        finishedAt?: string | null
+      }>
+    }> }>(
+      `/conversations/${encodeURIComponent(conversationId)}/tasks`),
   listExecutionResources: (conversationId: string) =>
     http<{ engines: Array<{ id: string; label: string; resource: 'server' | 'local'; computerId?: string; serverId?: string; models: Array<{ id: string; label: string }> }>; agents: Array<{ id: string; name: string; role?: string | null }>; resources?: Array<{ id: string; kind: 'server' | 'local' | 'vps'; name: string; enabled: boolean; priority: number; health: string; capabilities: Record<string, unknown> }> }>(
       `/conversations/${encodeURIComponent(conversationId)}/execution-resources`),
