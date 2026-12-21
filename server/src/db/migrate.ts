@@ -83,6 +83,7 @@ import { TASKS_AND_SEGMENTS_SQL, tasksAndSegmentsChecksum } from './migrations/0
 import { PROJECT_CONTEXT_SQL, projectContextChecksum } from './migrations/0028-project-context.js'
 import { TASK_REQUESTER_SQL, taskRequesterChecksum } from './migrations/0029-task-requester.js'
 import { CODING_TASK_LINK_SQL, codingTaskLinkChecksum } from './migrations/0030-coding-task-link.js'
+import { PARTICIPANT_CAPABILITIES_SQL, participantCapabilitiesChecksum } from './migrations/0031-participant-capabilities.js'
 
 /** Frozen data backfill embedded in migration 0001. Exported so its behavior
  * can be exercised against PostgreSQL without replaying the whole migration. */
@@ -2788,6 +2789,12 @@ const VERSIONED_MIGRATIONS: readonly VersionedMigration[] = [
     sourceChecksum: codingTaskLinkChecksum(),
     transactional: true,
     up: async (client) => { await client.query(CODING_TASK_LINK_SQL) },
+  },
+  {
+    ...SCHEMA_MIGRATIONS[30],
+    sourceChecksum: participantCapabilitiesChecksum(),
+    transactional: true,
+    up: async (client) => { await client.query(PARTICIPANT_CAPABILITIES_SQL) },
   },
 ]
 

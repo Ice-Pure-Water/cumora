@@ -108,6 +108,8 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
   const [systemPrompt, setSystemPrompt] = useState(agent?.systemPrompt ?? '')
   const [bio, setBio] = useState(agent?.bio ?? '')
   const [tools, setTools] = useState(agent?.tools?.join(', ') || 'bash')
+  const [skills, setSkills] = useState(agent?.skills?.join(', ') || '')
+  const [whoCanAsk, setWhoCanAsk] = useState(agent?.whoCanAsk ?? 'everyone')
   const [avatarBg, setAvatarBg] = useState(agent?.avatarBg ?? PALETTE[0])
   const [avatarUrl, setAvatarUrl] = useState<string | null>(agent?.avatarUrl ?? null)
   const [providerProfile, setProviderProfile] = useState(agent?.providerProfile ?? '')
@@ -198,10 +200,10 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
           : null
 
   const dirty = useMemo(() => isFormDirty(agent, {
-    name, role, systemPrompt, bio, tools, avatarBg, avatarUrl, model, fastModel, providerProfile, engineChoice, computerId,
+    name, role, systemPrompt, bio, tools, skills, whoCanAsk, avatarBg, avatarUrl, model, fastModel, providerProfile, engineChoice, computerId,
     nativeFastMode,
   }, computersById, defaultComputerId), [
-    agent, name, role, systemPrompt, bio, tools, avatarBg, avatarUrl, model, fastModel, providerProfile, engineChoice, computerId,
+    agent, name, role, systemPrompt, bio, tools, skills, whoCanAsk, avatarBg, avatarUrl, model, fastModel, providerProfile, engineChoice, computerId,
     nativeFastMode, computersById, defaultComputerId,
   ])
 
@@ -296,7 +298,7 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
     setBusy(true)
     try {
       const plan = savePlan(agent, {
-        name, role, systemPrompt, bio, tools, avatarBg, avatarUrl, model, fastModel, providerProfile, engineChoice, computerId,
+        name, role, systemPrompt, bio, tools, skills, whoCanAsk, avatarBg, avatarUrl, model, fastModel, providerProfile, engineChoice, computerId,
         nativeFastMode: showFastMode && fastModeSupported && nativeFastMode,
       }, computersById, undefined, requestId)
       const rejected = (engine: EngineId) => new Error(t('agent.enginePinRejected', { engine: engineLabel(engine) }))
@@ -480,6 +482,27 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
             value={tools}
             placeholder="bash, files, browser"
             onChange={(e) => edit(setTools)(e.target.value)}
+          />
+        </Field>
+        <Field label={t('agent.skillsLabel')} hint={t('agent.skillsHint')}>
+          <input
+            className="nx-input nx-mono"
+            aria-label={t('agent.skillsLabel')}
+            value={skills}
+            placeholder="review, testing, data-analysis"
+            onChange={(e) => edit(setSkills)(e.target.value)}
+          />
+        </Field>
+        <Field label={t('agent.whoCanAskLabel')} hint={t('agent.whoCanAskHint')}>
+          <Pick
+            label={t('agent.whoCanAskLabel')}
+            value={whoCanAsk}
+            onChange={edit(setWhoCanAsk)}
+            choices={[
+              { key: 'everyone', label: t('agent.whoCanAskEveryone') },
+              { key: 'admins', label: t('agent.whoCanAskAdmins') },
+              { key: 'owner', label: t('agent.whoCanAskOwner') },
+            ]}
           />
         </Field>
         <Field label={t('agent.engineLabel')} hint={t('agent.enginePreferenceHint')}>

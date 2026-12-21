@@ -70,6 +70,8 @@ function fromApi(p: ApiParticipant): Participant {
     providerProfile: p.providerProfile ?? null,
     fastModel: p.fastModel ?? null,
     nativeFastMode: p.nativeFastMode ?? false,
+    skills: p.skills ?? undefined,
+    whoCanAsk: p.whoCanAsk ?? 'everyone',
     email: p.email ?? null,
     departedAt: p.departedAt ?? null,
     computerId: p.computerId ?? null,

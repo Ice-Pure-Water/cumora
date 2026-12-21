@@ -129,6 +129,10 @@ export interface Participant {
   providerProfile?: string | null
   fastModel?: string | null
   nativeFastMode?: boolean
+  /** Bot-owned capability tags independent of workspace skill files. */
+  skills?: string[]
+  /** Who may @-ask and start Tasks with this Bot: 'everyone' | 'admins' | 'owner'. */
+  whoCanAsk?: string
   /** id of the Computer this agent runs on (null/undefined = Cumora Cloud) */
   computerId?: string | null
   /** engine the agent's host runs it on ('managed' for cloud agents) */

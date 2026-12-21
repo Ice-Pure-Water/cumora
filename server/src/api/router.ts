@@ -2712,6 +2712,7 @@ api.get('/participants', async (req, res) => {
     departedAt: string | null
     computerId: string | null; engine: string | null; fastModel: string | null; providerProfile: string | null; nativeFastMode: boolean
     engineInherit: boolean | null
+    skills: string[] | null; whoCanAsk: { mode?: string; allow?: string[] } | null
   }>(
     `SELECT p.id, p.kind, p.name, p.role, p.initial,
             p.avatar_bg AS "avatarBg", p.avatar_url AS "avatarUrl",
@@ -2719,6 +2720,8 @@ api.get('/participants', async (req, res) => {
             p.bio, p.tools, p.system_prompt AS "systemPrompt", p.model,
             p.computer_id AS "computerId", p.engine, p.fast_model AS "fastModel", p.provider_profile AS "providerProfile", p.native_fast_mode AS "nativeFastMode",
             p.engine_inherit AS "engineInherit",
+            COALESCE(p.skills, '[]'::jsonb) AS skills,
+            COALESCE(p.who_can_ask, '{"mode":"everyone"}'::jsonb) AS "whoCanAsk",
             -- Email resolution differs by kind:
             --  - agents carry their own minted address on participants.email
             --  - humans don't have one there; surface their real auth email
@@ -3156,6 +3159,8 @@ interface AgentBody {
   model?: unknown; fastModel?: unknown; nativeFastMode?: unknown
   engine?: unknown; engineInherit?: unknown
   tools?: unknown
+  skills?: unknown
+  whoCanAsk?: unknown
 }
 function readAgentBody(b: AgentBody): {
   id?: string; name?: string; role?: string
@@ -3171,6 +3176,8 @@ function readAgentBody(b: AgentBody): {
   engine?: string | null
   engineInherit?: boolean
   tools?: string[] | null
+  skills?: string[] | null
+  whoCanAsk?: string | null
 } {
   const out: Record<string, unknown> = {}
   if (b.nativeFastMode !== undefined) {
@@ -3203,6 +3210,8 @@ function readAgentBody(b: AgentBody): {
     throw error
   }
   if (Array.isArray(b.tools))             out.tools = b.tools.map((x) => String(x))
+  if (Array.isArray(b.skills))            out.skills = b.skills.map((x) => String(x).trim()).filter(Boolean).slice(0, 50)
+  if (typeof b.whoCanAsk === 'string' && ['everyone', 'admins', 'owner'].includes(b.whoCanAsk)) out.whoCanAsk = b.whoCanAsk
   return out as ReturnType<typeof readAgentBody>
 }
 
@@ -3254,6 +3263,8 @@ api.post('/agents', async (req, res) => {
       nativeFastMode: data.nativeFastMode,
       providerProfile,
       tools: data.tools ?? undefined,
+      skills: data.skills ?? undefined,
+      whoCanAsk: data.whoCanAsk ?? undefined,
       computerId,
       engine,
       inherit,
@@ -3378,6 +3389,8 @@ api.put('/agents/:id', async (req, res) => {
   if (data.engine !== undefined)       push('engine', data.engine)
   if (data.engineInherit !== undefined) push('engine_inherit', data.engineInherit)
   if (data.tools !== undefined)        push('tools', JSON.stringify(data.tools))
+  if (data.skills !== undefined)       push('skills', JSON.stringify(data.skills))
+  if (data.whoCanAsk !== undefined)    push('who_can_ask', JSON.stringify({ mode: data.whoCanAsk ?? 'everyone' }))
   if (sets.length === 0) { res.status(400).json({ error: 'nothing to update' }); return }
   params.push(id, tenant)
   await pool.query(

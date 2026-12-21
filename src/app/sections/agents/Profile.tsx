@@ -157,6 +157,22 @@ function ProfileOverview({ p, admin, actions }: { p: Participant; admin: boolean
           </div>
         </Block>
       )}
+      {isAgent && p.skills && p.skills.length > 0 && (
+        <Block title={t('agent.skillsLabel')}>
+          <div className="nx-agents-tools">
+            {p.skills.map((skill) => <span key={skill} className="nx-chip nx-mono">{skill}</span>)}
+          </div>
+        </Block>
+      )}
+      {isAgent && (
+        <Block title={t('agent.whoCanAskLabel')}>
+          <div className="nx-rows">
+            <Row label={t('agent.whoCanAskLabel')}>
+              {t(p.whoCanAsk === 'admins' ? 'agent.whoCanAskAdmins' : p.whoCanAsk === 'owner' ? 'agent.whoCanAskOwner' : 'agent.whoCanAskEveryone')}
+            </Row>
+          </div>
+        </Block>
+      )}
       {p.email && <Email email={p.email} />}
       {isAgent && !departed && <Autonomy p={p} />}
     </article>

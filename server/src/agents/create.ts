@@ -33,6 +33,8 @@ export interface CreateAgentRecordInput {
   nativeFastMode?: boolean
   providerProfile?: string | null
   tools?: string[]
+  skills?: string[]
+  whoCanAsk?: string
   computerId?: string | null
   engine?: string
   inherit?: boolean
@@ -96,6 +98,8 @@ function creationRequestHash(input: CreateAgentRecordInput): string {
     ...(input.nativeFastMode ? { nativeFastMode: true } : {}),
     ...(input.providerProfile ? { providerProfile: input.providerProfile } : {}),
     tools: input.tools ?? ['bash'],
+    skills: input.skills ?? [],
+    whoCanAsk: input.whoCanAsk ?? 'everyone',
     computerId: input.computerId ?? null,
     engine: input.engine ?? null,
     inherit: input.inherit === true,
@@ -203,16 +207,18 @@ export async function createAgentRecord(
 
     if (input.providerProfile && !placement) throw new AgentCreationError(400, 'provider profile requires a paired computer')
     const tools = input.tools ?? ['bash']
+    const skills = input.skills ?? []
+    const whoCanAsk = JSON.stringify({ mode: input.whoCanAsk ?? 'everyone' })
     for (const agentId of candidateAgentIds(input.name)) {
       const initial = input.initial || input.name.charAt(0).toUpperCase()
       const avatarBg = input.avatarBg || defaultAvatarBg(agentId)
       const { rows } = await client.query<{ id: string }>(
         `INSERT INTO participants
-           (id, kind, name, role, initial, avatar_bg, status, bio, tools,
+           (id, kind, name, role, initial, avatar_bg, status, bio, tools, skills, who_can_ask,
             system_prompt, model, fast_model, company_id, computer_id, engine,
             engine_inherit, creation_request_id, creation_request_hash, provider_profile, native_fast_mode)
          VALUES
-           ($1, 'agent', $2, $3, $4, $5, 'avail', $6, $7::jsonb,
+           ($1, 'agent', $2, $3, $4, $5, 'avail', $6, $7::jsonb, $19::jsonb, $20::jsonb,
             $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
          ON CONFLICT DO NOTHING
          RETURNING id`,
@@ -222,6 +228,7 @@ export async function createAgentRecord(
           input.fastModel ?? null, input.companyId, computerId,
           placement?.engine ?? null, placement?.inherit ?? true,
           requestId, requestHash, input.providerProfile ?? null, input.nativeFastMode ?? false,
+          JSON.stringify(skills), whoCanAsk,
         ],
       )
       if (rows[0]) {

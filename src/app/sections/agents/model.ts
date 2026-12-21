@@ -106,6 +106,10 @@ export interface AgentForm {
   systemPrompt: string
   bio: string
   tools: string
+  /** Bot-owned capability tags, comma or newline separated. */
+  skills: string
+  /** Who may @-ask this Bot: 'everyone' | 'admins' | 'owner'. */
+  whoCanAsk: string
   avatarBg: string
   avatarUrl: string | null
   model: string
@@ -132,6 +136,7 @@ export function isFormDirty(
       || form.systemPrompt.trim()
       || form.bio.trim()
       || form.tools?.trim()
+      || form.skills?.trim()
       || form.model.trim()
       || form.fastModel.trim()
       || form.providerProfile
@@ -147,6 +152,8 @@ export function isFormDirty(
     || form.systemPrompt !== (agent.systemPrompt ?? '')
     || form.bio !== (agent.bio ?? '')
     || (form.tools ?? (agent.tools?.length ? agent.tools : ['bash']).join(', ')) !== (agent.tools?.length ? agent.tools : ['bash']).join(', ')
+    || (form.skills ?? (agent.skills ?? []).join(', ')) !== (agent.skills ?? []).join(', ')
+    || (form.whoCanAsk ?? 'everyone') !== (agent.whoCanAsk ?? 'everyone')
     || form.avatarBg !== agent.avatarBg
     || form.avatarUrl !== (agent.avatarUrl ?? null)
     || form.computerId !== savedComputer
@@ -197,12 +204,17 @@ export function savePlan(
   const fastModel = form.fastModel.trim() || null
   const toolsText = form.tools ?? (agent?.tools?.length ? agent.tools : ['bash']).join(', ')
   const tools = [...new Set(toolsText.split(/[\n,]/).map((tool) => tool.trim()).filter(Boolean))]
+  const skillsText = form.skills ?? (agent?.skills ?? []).join(', ')
+  const skills = [...new Set(skillsText.split(/[\n,]/).map((skill) => skill.trim()).filter(Boolean))]
+  const whoCanAsk = form.whoCanAsk?.trim() || 'everyone'
   const payload: AgentInput = {
     name: form.name,
     role: form.role,
     systemPrompt: form.systemPrompt,
     bio: form.bio,
     tools: tools.length > 0 ? tools : ['bash'],
+    skills,
+    whoCanAsk,
     avatarBg: form.avatarBg,
     model,
     fastModel,

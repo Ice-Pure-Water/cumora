@@ -269,6 +269,8 @@ export interface ApiParticipant {
   providerProfile?: string | null
   fastModel?: string | null
   nativeFastMode?: boolean
+  skills?: string[]
+  whoCanAsk?: string
 }
 
 /** A Computer (agent host) as returned by GET /api/computers. */
@@ -369,6 +371,10 @@ export interface AgentInput {
   engine?: string | null
   /** True = follow the selected Engine default; false = pin `engine`. */
   engineInherit?: boolean
+  /** Bot-owned capability tags independent of workspace skill files. */
+  skills?: string[]
+  /** Who may @-ask and start Tasks with this Bot: 'everyone' | 'admins' | 'owner'. */
+  whoCanAsk?: string
   tools?: string[]
 }
 
