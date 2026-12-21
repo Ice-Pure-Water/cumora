@@ -839,18 +839,20 @@ async function wake(payload: MessageNewEvent): Promise<void> {
     )
     quotedAuthorId = rows[0]?.author_id ?? null
   }
-  const { rows: currentAgentRows } = await pool.query<{ id: string; who_can_ask: unknown }>(
-    `SELECT id, who_can_ask FROM participants
+  const { rows: currentAgentRows } = await pool.query<{ id: string; who_can_ask: unknown; quiet_policy: unknown }>(
+    `SELECT id, who_can_ask, quiet_policy FROM participants
       WHERE company_id = $1 AND kind = 'agent' AND departed_at IS NULL
         AND id = ANY($2::text[])`,
     [conversation.company_id, members],
   )
   const currentAgents = new Set(currentAgentRows.map((row) => row.id))
   const whoCanAskByAgent = new Map<string, 'everyone' | 'admins' | 'owner'>()
+  const quietPolicyByAgent = new Map<string, 'normal' | 'quiet' | 'paused'>()
   for (const row of currentAgentRows) {
     const raw = row.who_can_ask
     const mode = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as { mode?: unknown }).mode : undefined
     whoCanAskByAgent.set(row.id, mode === 'owner' ? 'owner' : mode === 'admins' ? 'admins' : 'everyone')
+    quietPolicyByAgent.set(row.id, row.quiet_policy === 'quiet' ? 'quiet' : row.quiet_policy === 'paused' ? 'paused' : 'normal')
   }
   // Whether the author is an agent; only a human's company role gates
   // restricted Bots.
@@ -884,6 +886,16 @@ async function wake(payload: MessageNewEvent): Promise<void> {
     // participant filter additionally excludes offboarded agents.
     if (!currentAgents.has(m)) continue
     if (!canAsk(m)) continue
+    // Bot-level quiet/paused policy: only an explicit @-mention or a quote-
+    // reply wakes a quiet Bot; a paused Bot never wakes on incoming messages.
+    const quietPolicy = quietPolicyByAgent.get(m) ?? 'normal'
+    if (quietPolicy === 'paused') continue
+    if (quietPolicy === 'quiet' && !shouldDeliverToMutedAgent({
+      agentId: m,
+      conversationKind: conversation?.kind ?? 'group',
+      body: messageBody,
+      quotedAuthorId,
+    })) continue
     if (mutedAgentIds.has(m) && !shouldDeliverToMutedAgent({
       agentId: m,
       conversationKind: conversation?.kind ?? 'group',

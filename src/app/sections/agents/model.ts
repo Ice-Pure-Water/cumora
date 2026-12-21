@@ -112,6 +112,7 @@ export interface AgentForm {
   whoCanAsk: string
   /** Maximum active Task Segments this Bot may run concurrently. */
   maxConcurrentSegments: string
+  quietPolicy: string
   avatarBg: string
   avatarUrl: string | null
   model: string
@@ -157,6 +158,7 @@ export function isFormDirty(
     || (form.skills ?? (agent.skills ?? []).join(', ')) !== (agent.skills ?? []).join(', ')
     || (form.whoCanAsk ?? 'everyone') !== (agent.whoCanAsk ?? 'everyone')
     || (form.maxConcurrentSegments ?? '4') !== String(agent.maxConcurrentSegments ?? 4)
+    || (form.quietPolicy ?? 'normal') !== (agent.quietPolicy ?? 'normal')
     || form.avatarBg !== agent.avatarBg
     || form.avatarUrl !== (agent.avatarUrl ?? null)
     || form.computerId !== savedComputer
@@ -212,6 +214,7 @@ export function savePlan(
   const whoCanAsk = form.whoCanAsk?.trim() || 'everyone'
   const parsedMaxSegments = Number.parseInt(form.maxConcurrentSegments ?? '', 10)
   const maxConcurrentSegments = Number.isInteger(parsedMaxSegments) && parsedMaxSegments >= 1 && parsedMaxSegments <= 16 ? parsedMaxSegments : 4
+  const quietPolicy = form.quietPolicy === 'quiet' || form.quietPolicy === 'paused' ? form.quietPolicy : 'normal'
   const payload: AgentInput = {
     name: form.name,
     role: form.role,
@@ -221,6 +224,7 @@ export function savePlan(
     skills,
     whoCanAsk,
     maxConcurrentSegments,
+    quietPolicy,
     avatarBg: form.avatarBg,
     model,
     fastModel,

@@ -272,6 +272,7 @@ export interface ApiParticipant {
   skills?: string[]
   whoCanAsk?: string
   maxConcurrentSegments?: number
+  quietPolicy?: string
 }
 
 /** A Computer (agent host) as returned by GET /api/computers. */
@@ -378,6 +379,8 @@ export interface AgentInput {
   whoCanAsk?: string
   /** Maximum active Task Segments this Bot may run concurrently. */
   maxConcurrentSegments?: number
+  /** Bot-level wake policy: 'normal' | 'quiet' | 'paused'. */
+  quietPolicy?: string
   tools?: string[]
 }
 

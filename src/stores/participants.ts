@@ -73,6 +73,7 @@ function fromApi(p: ApiParticipant): Participant {
     skills: p.skills ?? undefined,
     whoCanAsk: p.whoCanAsk ?? 'everyone',
     maxConcurrentSegments: p.maxConcurrentSegments ?? 4,
+    quietPolicy: p.quietPolicy ?? 'normal',
     email: p.email ?? null,
     departedAt: p.departedAt ?? null,
     computerId: p.computerId ?? null,

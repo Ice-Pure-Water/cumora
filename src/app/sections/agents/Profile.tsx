@@ -173,6 +173,9 @@ function ProfileOverview({ p, admin, actions }: { p: Participant; admin: boolean
             <Row label={t('agent.maxConcurrentSegmentsLabel')}>
               <span className="nx-mono">{p.maxConcurrentSegments ?? 4}</span>
             </Row>
+            <Row label={t('agent.quietPolicyLabel')}>
+              {t(p.quietPolicy === 'quiet' ? 'agent.quietPolicyQuiet' : p.quietPolicy === 'paused' ? 'agent.quietPolicyPaused' : 'agent.quietPolicyNormal')}
+            </Row>
           </div>
         </Block>
       )}

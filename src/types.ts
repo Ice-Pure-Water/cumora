@@ -135,6 +135,8 @@ export interface Participant {
   whoCanAsk?: string
   /** Maximum active Task Segments this Bot may run concurrently. */
   maxConcurrentSegments?: number
+  /** Bot-level wake policy: 'normal' | 'quiet' | 'paused'. */
+  quietPolicy?: string
   /** id of the Computer this agent runs on (null/undefined = Cumora Cloud) */
   computerId?: string | null
   /** engine the agent's host runs it on ('managed' for cloud agents) */

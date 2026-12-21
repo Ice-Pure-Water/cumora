@@ -177,12 +177,17 @@ export const SCHEMA_MIGRATIONS = [
     name: '0032_bot_concurrency',
     checksum: '95b4607d33509f8b59f8a3cd9588948524e8f61ba8903880c779037fc7369fb1',
   },
+  {
+    version: 33,
+    name: '0033_bot_quiet_policy',
+    checksum: '5511db867df9ec27e64d941406c0f041c2962873239a3272e43c2ebe04ab71a4',
+  },
 ] as const satisfies readonly MigrationMetadata[]
 
 /** This build intentionally supports one exact schema range. Expand/contract
  * releases may widen the range, but both bounds must remain explicit. */
-export const MIN_SUPPORTED_SCHEMA_VERSION = 32
-export const MAX_SUPPORTED_SCHEMA_VERSION = 32
+export const MIN_SUPPORTED_SCHEMA_VERSION = 33
+export const MAX_SUPPORTED_SCHEMA_VERSION = 33
 
 function assertManifestShape(): void {
   for (let i = 0; i < SCHEMA_MIGRATIONS.length; i++) {

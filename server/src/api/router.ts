@@ -2714,6 +2714,7 @@ api.get('/participants', async (req, res) => {
     engineInherit: boolean | null
     skills: string[] | null; whoCanAsk: { mode?: string; allow?: string[] } | null
     maxConcurrentSegments: number | null
+    quietPolicy: string | null
   }>(
     `SELECT p.id, p.kind, p.name, p.role, p.initial,
             p.avatar_bg AS "avatarBg", p.avatar_url AS "avatarUrl",
@@ -2724,6 +2725,7 @@ api.get('/participants', async (req, res) => {
             COALESCE(p.skills, '[]'::jsonb) AS skills,
             COALESCE(p.who_can_ask, '{"mode":"everyone"}'::jsonb) AS "whoCanAsk",
             p.max_concurrent_segments AS "maxConcurrentSegments",
+            p.quiet_policy AS "quietPolicy",
             -- Email resolution differs by kind:
             --  - agents carry their own minted address on participants.email
             --  - humans don't have one there; surface their real auth email
@@ -3164,6 +3166,7 @@ interface AgentBody {
   skills?: unknown
   whoCanAsk?: unknown
   maxConcurrentSegments?: unknown
+  quietPolicy?: unknown
 }
 function readAgentBody(b: AgentBody): {
   id?: string; name?: string; role?: string
@@ -3182,6 +3185,7 @@ function readAgentBody(b: AgentBody): {
   skills?: string[] | null
   whoCanAsk?: string | null
   maxConcurrentSegments?: number | null
+  quietPolicy?: string
 } {
   const out: Record<string, unknown> = {}
   if (b.nativeFastMode !== undefined) {
@@ -3217,6 +3221,7 @@ function readAgentBody(b: AgentBody): {
   if (Array.isArray(b.skills))            out.skills = b.skills.map((x) => String(x).trim()).filter(Boolean).slice(0, 50)
   if (typeof b.whoCanAsk === 'string' && ['everyone', 'admins', 'owner'].includes(b.whoCanAsk)) out.whoCanAsk = b.whoCanAsk
   if (typeof b.maxConcurrentSegments === 'number' && Number.isInteger(b.maxConcurrentSegments) && b.maxConcurrentSegments >= 1 && b.maxConcurrentSegments <= 16) out.maxConcurrentSegments = b.maxConcurrentSegments
+  if (typeof b.quietPolicy === 'string' && ['normal', 'quiet', 'paused'].includes(b.quietPolicy)) out.quietPolicy = b.quietPolicy
   return out as ReturnType<typeof readAgentBody>
 }
 
@@ -3271,6 +3276,7 @@ api.post('/agents', async (req, res) => {
       skills: data.skills ?? undefined,
       whoCanAsk: data.whoCanAsk ?? undefined,
       maxConcurrentSegments: data.maxConcurrentSegments ?? undefined,
+      quietPolicy: data.quietPolicy ?? undefined,
       computerId,
       engine,
       inherit,
@@ -3398,6 +3404,7 @@ api.put('/agents/:id', async (req, res) => {
   if (data.skills !== undefined)       push('skills', JSON.stringify(data.skills))
   if (data.whoCanAsk !== undefined)    push('who_can_ask', JSON.stringify({ mode: data.whoCanAsk ?? 'everyone' }))
   if (data.maxConcurrentSegments !== undefined) push('max_concurrent_segments', data.maxConcurrentSegments)
+  if (data.quietPolicy !== undefined)   push('quiet_policy', data.quietPolicy)
   if (sets.length === 0) { res.status(400).json({ error: 'nothing to update' }); return }
   params.push(id, tenant)
   await pool.query(
