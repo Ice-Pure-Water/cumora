@@ -7598,7 +7598,7 @@ export async function runCodingWorktreeTurn(
     const pinnedModel = modelIdOrNull(input.model)
     initialCommand = ['codex exec', ...(pinnedModel ? ['--model', pinnedModel] : []), ...(input.resumeId ? ['resume'] : [])].join(' ')
     args = directAccess
-      ? ['exec', '--dangerously-bypass-approvals-and-sandbox', '--skip-git-repo-check', '--json', ...runtime.provider.args, ...(pinnedModel ? ['--model', pinnedModel] : []), ...(input.resumeId ? ['resume', input.resumeId] : []), '-']
+      ? [...runtime.provider.args, 'exec', '--dangerously-bypass-approvals-and-sandbox', '--skip-git-repo-check', '--json', ...(pinnedModel ? ['--model', pinnedModel] : []), ...(input.resumeId ? ['resume', input.resumeId] : []), '-']
       : codexCodingExecArgs(
           { worktree, repoGitDir, workerTmp, env: rawEnv },
           { resumeId: input.resumeId, providerArgs: runtime.provider.args, model: pinnedModel },
