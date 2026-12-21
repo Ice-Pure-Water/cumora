@@ -2619,7 +2619,7 @@ export function registerCodingRoutes(api: Router, auth: {
           AND ($3::text IS NULL OR p.id = $3)
         ORDER BY (
           SELECT count(*) FROM unnest($4::text[]) AS term
-          WHERE lower(concat_ws(' ', p.name, p.role, p.bio, p.system_prompt, array_to_string(p.tools, ' '))) LIKE '%' || term || '%'
+          WHERE lower(concat_ws(' ', p.name, p.role, p.bio, p.system_prompt, p.tools::text)) LIKE '%' || term || '%'
         ) DESC, p.id
         LIMIT 1`,
       [room, companyId, requestedId, terms],
