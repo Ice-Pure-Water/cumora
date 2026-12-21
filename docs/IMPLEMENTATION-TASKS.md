@@ -129,6 +129,6 @@
 
 ## 当前执行批次
 
-P0 已完成，P1 已完成资源表和基础同步。P2 已完成数据模型和 local Computer claim/heartbeat/result API 的第一版：`tasks`、`task_segments` 已建立，带 execution plan 的消息会创建 Task 和 Segment。
+P0 已完成，P1 已完成资源表和基础同步。P2 已完成数据模型、Task/Segment 创建和 local Computer claim/heartbeat/result API 的第一版。P3 已开始：Server Resource worker 已接入 Server 启动流程，会领取 `server:managed` Segment、调用 Server Agent turn 并回写 Segment/Task 状态。
 
-P2 尚未完成 runtime 接管：Server runtime 和 local daemon 还没有主动使用 Segment Claim，Segment Engine/Model 还没有覆盖实际 CLI adapter/model，Bot Computer binding 仍作为兼容路径存在。下一批必须先完成 worker Claim 接管，再迁移 Bot Computer binding。旧 `participants.computer_id` 在 Segment runtime 全部接管前保留兼容，不直接删除。
+P2/P3 尚未完全完成：local daemon 还没有主动使用 Segment Claim，Segment Engine/Model 还没有覆盖实际 CLI adapter/model，Server worker 还没有完成完整的 result delivery/fallback，Bot Computer binding 仍作为兼容路径存在。下一批继续完成 local daemon Claim 和 Segment 级模型覆盖，再迁移 Bot Computer binding。旧 `participants.computer_id` 在 Segment runtime 全部接管前保留兼容，不直接删除。
