@@ -96,12 +96,23 @@ A Task stores:
 - source conversation or connector event
 - source message IDs and attachments
 - Bot ID
+- requester: the user and client channel that initiated the Task
 - delivery target
 - requested capability
 - project context, if any
 - status and lifecycle timestamps
 - result and error
 - child Execution Segments
+
+### Shared Bot across users and clients
+
+A Bot is one durable workspace participant, not a per-user or per-client session. Multiple users and clients can start Tasks with the same Bot at the same time.
+
+- Each Task records its own `requester_user_id` and `requester_client_id`.
+- Each Task keeps its own source conversation, Delivery Target and result.
+- A Bot processes those Tasks concurrently up to its Segment limits.
+- Results are delivered only to the Requester and Delivery Target captured at Task creation; the Bot does not assume the latest requester owns the Bot.
+- A user's private conversation context is never injected into another user's Task. Only the Bot's own durable identity, memory and capabilities are shared.
 
 ### Execution Segment
 

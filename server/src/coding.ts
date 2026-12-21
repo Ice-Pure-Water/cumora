@@ -2674,7 +2674,9 @@ export function registerCodingRoutes(api: Router, auth: {
     const { rows } = await pool.query(
       `SELECT t.id, t.company_id AS "companyId", t.conversation_id AS "conversationId",
               t.source_message_id AS "sourceMessageId", t.project_id AS "projectId",
-              t.primary_bot_id AS "primaryBotId", t.execution_plan AS "executionPlan",
+              t.primary_bot_id AS "primaryBotId", t.requester_user_id AS "requesterUserId",
+              t.requester_client_id AS "requesterClientId",
+              t.execution_plan AS "executionPlan",
               t.delivery_target AS "deliveryTarget", t.status, t.result, t.error,
               t.created_at AS "createdAt", t.started_at AS "startedAt", t.finished_at AS "finishedAt",
               t.updated_at AS "updatedAt",

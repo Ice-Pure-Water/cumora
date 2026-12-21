@@ -1694,6 +1694,8 @@ export const api = {
       sourceMessageId?: string | null
       projectId?: string | null
       primaryBotId?: string | null
+      requesterUserId?: string | null
+      requesterClientId?: string | null
       executionPlan?: unknown
       deliveryTarget?: Record<string, unknown>
       status: string

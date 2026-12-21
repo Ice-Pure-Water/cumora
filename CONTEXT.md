@@ -75,6 +75,9 @@ _Avoid_: Session owner
 The server-persisted messages, attachments, participants, quoted items and relevant memory used to create or continue a Task.
 _Avoid_: Local workspace
 
+**Requester**:
+The user and client channel that initiated a specific Task. One Bot can serve many Requesters in parallel, and each Task keeps its own Requester and Delivery Target.
+
 ## Boundaries
 
 - A Bot is never bound to a Computer, Server, project or single conversation.

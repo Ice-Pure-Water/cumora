@@ -4711,9 +4711,9 @@ api.post('/conversations/:id/messages', async (req, res) => {
       )
       const taskId = `task-${randomUUID()}`
       await pool.query(
-        `INSERT INTO tasks(id,company_id,conversation_id,source_message_id,project_id,primary_bot_id,execution_plan,delivery_target)
-         VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb)`,
-        [taskId, tenant, id, messageId, convo?.project_id ?? null, profiles[0].botId, JSON.stringify(executionPlan), JSON.stringify({ conversationId: id, messageId })],
+        `INSERT INTO tasks(id,company_id,conversation_id,source_message_id,project_id,primary_bot_id,requester_user_id,requester_client_id,execution_plan,delivery_target)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb)`,
+        [taskId, tenant, id, messageId, convo?.project_id ?? null, profiles[0].botId, me, null, JSON.stringify(executionPlan), JSON.stringify({ conversationId: id, messageId, requesterUserId: me })],
       )
       for (const profile of profiles) {
         await pool.query(

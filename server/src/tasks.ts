@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { pool } from './db/pool.js'
 import { runAgentTurn } from './agents/turn.js'
+import { chooseFallbackResource, resourceCanRun, appendFallbackEvent, type FallbackResourceRow } from './execution-resource-fallback.js'
 
 const POLL_MS = 2_000
 const LEASE_MS = 90_000
@@ -102,6 +103,64 @@ async function reclaimStaleSegmentLeases(): Promise<number> {
   return reclaimed
 }
 
+function requirementFor(segment: {
+  engine: string | null
+  model: string | null
+  resource_id: string | null
+}): { engine: string | null; model: string | null; resourceId: string | null } {
+  return { engine: segment.engine, model: segment.model, resourceId: segment.resource_id }
+}
+
+async function resolveUnavailableSegmentResources(): Promise<number> {
+  const { rows: segments } = await pool.query<{
+    id: string; company_id: string; bot_id: string; resource_id: string | null
+    engine: string | null; model: string | null; input_context: unknown
+  }>(
+    `SELECT id, company_id, bot_id, resource_id, engine, model, input_context
+       FROM task_segments
+      WHERE status = 'queued' AND resource_id IS NOT NULL
+      ORDER BY created_at
+      LIMIT 50`,
+  )
+  if (segments.length === 0) return 0
+  const companyIds = [...new Set(segments.map((segment) => segment.company_id))]
+  const { rows: allResources } = await pool.query<FallbackResourceRow & { companyId: string }>(
+    `SELECT company_id AS "companyId", id, kind, enabled, priority, health,
+            capabilities, owner_user_id AS "ownerUserId"
+       FROM execution_resources
+      WHERE company_id = ANY($1::text[])`,
+    [companyIds],
+  )
+  let changed = 0
+  for (const segment of segments) {
+    const catalog = allResources.filter((row) => row.companyId === segment.company_id)
+    const current = catalog.find((row) => row.id === segment.resource_id)
+    if (current && resourceCanRun(current, requirementFor(segment))) continue
+    const choice = chooseFallbackResource(
+      requirementFor(segment),
+      catalog,
+      () => current,
+    )
+    if (choice.resourceId === segment.resource_id) continue
+    const nextContext = choice.resourceId && segment.resource_id
+      ? appendFallbackEvent(segment.input_context, {
+          from: segment.resource_id,
+          to: choice.resourceId,
+          at: new Date().toISOString(),
+        })
+      : segment.input_context
+    await pool.query(
+      `UPDATE task_segments
+          SET resource_id = $2, input_context = $3::jsonb, updated_at = now(),
+              error = CASE WHEN $2 IS NULL THEN 'no eligible Resource available; waiting for one to come online' ELSE error END
+        WHERE id = $1 AND status = 'queued'`,
+      [segment.id, choice.resourceId, JSON.stringify(nextContext)],
+    )
+    changed += 1
+  }
+  return changed
+}
+
 async function tick(): Promise<void> {
   if (stopped || inFlight) return
   // Reclaim leases from workers that went away before we try to claim new work.
@@ -109,6 +168,10 @@ async function tick(): Promise<void> {
     const reclaimed = await reclaimStaleSegmentLeases()
     if (reclaimed > 0) {
       console.warn(`[tasks] reclaimed ${reclaimed} expired Segment lease(s)`)
+    }
+    const resolved = await resolveUnavailableSegmentResources()
+    if (resolved > 0) {
+      console.log(`[tasks] re-resolved ${resolved} Segment(s) to an available Resource`)
     }
   } catch (error) {
     console.warn('[tasks] Segment lease reclamation failed', error instanceof Error ? error.message : error)
