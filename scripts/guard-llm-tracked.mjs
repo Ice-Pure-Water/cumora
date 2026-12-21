@@ -43,6 +43,9 @@ const ALLOW = new Set([
   'server/src/llm.ts',
   'server/src/agents/llm-ledger.ts',
   'server/src/agents/turn.ts',
+  // embeddings uses getLlmClient only for embeddings.create, which the
+  // responses/chat ledger wrapper does not intercept; it is not token spend.
+  'server/src/agents/embeddings.ts',
 ])
 
 const ROOT_LEN = ROOT.length + 1

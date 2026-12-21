@@ -28,7 +28,9 @@
  *   for: a fast yes/no on data, no real reasoning.
  */
 import { pool } from '../db/pool.js'
-import { env } from '../env.js'
+import { parseAgendaVerdict } from './agenda-verdict.js'
+export { parseAgendaVerdict } from './agenda-verdict.js'
+import { supportModel } from './model-policy.js'
 import { getTrackedLlmClient } from './llm-ledger.js'
 import { redis } from '../redis.js'
 
@@ -390,63 +392,11 @@ export interface AgendaVerdict {
  *  string-matching. */
 export const AGENDA_CLASSIFIER_ERROR = 'classifier error'
 
-/** Parse the support model's verdict conservatively. JSON mode is not enough
- * for every OpenAI-compatible provider: DeepSeek sometimes wraps JSON, omits
- * key quotes, or truncates after all required fields. Recover only an explicit
- * actionable value. A malformed positive also needs a non-empty focus, so
- * salvage can never turn ambiguous output into a wake. */
-export function parseAgendaVerdict(raw: string): {
-  actionable?: unknown
-  focus?: unknown
-  reason?: unknown
-} | null {
-  const unfenced = raw.trim()
-    .replace(/^```(?:json)?\s*/i, '')
-    .replace(/\s*```$/i, '')
-  const firstBrace = unfenced.indexOf('{')
-  if (firstBrace < 0) return null
-  const lastBrace = unfenced.lastIndexOf('}')
-  const candidate = unfenced.slice(firstBrace, lastBrace > firstBrace ? lastBrace + 1 : undefined)
-  try {
-    return JSON.parse(candidate) as { actionable?: unknown; focus?: unknown; reason?: unknown }
-  } catch { /* conservative field salvage below */ }
-
-  const actionMatch = candidate.match(
-    /(?:["']?actionable["']?)\s*:\s*(true|false|1|0|["']true["']|["']false["'])/i,
-  )
-  if (!actionMatch) return null
-  const actionToken = actionMatch[1].replace(/["']/g, '').toLowerCase()
-  const actionable = actionToken === 'true' || actionToken === '1'
-  const stringField = (name: string): string => {
-    const match = candidate.match(new RegExp(`(?:["']?${name}["']?)\\s*:\\s*(["'])([\\s\\S]*?)\\1(?:\\s*[,}]|$)`, 'i'))
-    return match?.[2] ?? ''
-  }
-  const focus = stringField('focus')
-  const reason = stringField('reason')
-  if (actionable && !focus.trim()) {
-    return { actionable: false, focus: '', reason: 'malformed positive verdict without focus' }
-  }
-  return { actionable, focus, reason }
-}
-
-/** Cerebellum classifier: given the agenda + persona, decide if a
- *  wake is justified. Strict JSON. Falls back to "actionable=false"
- *  on any error so a classifier outage doesn't burn brain calls on
- *  every heartbeat. */
-export async function classifyAgendaActionable(args: {
-  persona: { name: string; role: string; style: string; model: string | null }
-  companyId: string
+export function buildAgendaClassifierRequest(args: {
+  persona: { name: string; role: string; style: string }
   agenda: AgentAgenda
-  /** Optional agent id — when provided, the ledger row is scoped to this
-   *  agent so the per-agent spend rollup ("whose heartbeats burn the most")
-   *  is queryable. Cloud callers (idle.ts) pass `personaId`; the BYOA
-   *  endpoint passes `c.sub`. Older callers can omit it. */
-  agentId?: string
-}): Promise<AgendaVerdict> {
-  const { persona, companyId, agenda } = args
-  if (agenda.cards.length === 0 && agenda.events.length === 0 && agenda.stalls.length === 0) {
-    return { actionable: false, focus: '', reason: 'empty agenda' }
-  }
+}): { instructions: string; input: string } {
+  const { persona, agenda } = args
   const rendered = renderAgendaForClassifier(agenda)
   const styleHint = (persona.style ?? '').slice(0, 400)
   const instructions = `You are Cumora's heartbeat agenda triage. Given an agent's currently-assigned Kanban cards and their currently-due calendar events, decide whether the agent should wake up RIGHT NOW to act on something, or stay quiet.
@@ -459,7 +409,7 @@ Decide "actionable: true" only when at least one item is concrete, fresh, AND cl
 
 ORDERING: list order is for prompt-cache stability, not priority. Judge urgency from each card's updated timestamp, each event's start time, and each stalled conversation's current silence duration and message content.
 
-STALLED CONVERSATIONS: for each, READ the recent messages shown and judge whether it is genuinely WAITING or already CONCLUDED. actionable=true ONLY when the recent messages show a CONCRETE unanswered ask directed at someone, or an explicitly in-progress step plainly waiting on a next move. It is NOT actionable (false) when the thread has CONCLUDED or socially CLOSED — participants exchanging wrap-up / closing / acknowledgement remarks, a conclusion or result already reached, nothing pending and no one waiting on a specific next step — no matter how "quiet" it now is. A merely quiet conversation is NOT a stall; "someone spoke last and I didn't reply" is NOT by itself a reason (most messages need no reply). Resurrecting a finished conversation with a late reply is a failure — when in doubt that it's truly still waiting, choose false.
+STALLED CONVERSATIONS: for each, READ the recent messages shown and judge whether it is genuinely WAITING or already CONCLUDED. actionable=true ONLY when the recent messages show a CONCRETE unanswered ask directed at someone, or an explicitly in-progress step plainly waiting on a next move. It is NOT actionable (false) when the thread has CONCLUDED or socially CLOSED — participants exchanging wrap-up / closing / acknowledgement remarks, a conclusion or result already reached, nothing pending and no one waiting on a specific next step — no matter how "quiet" it now is. A merely quiet conversation is NOT a stall; "someone spoke last and I didn't reply" is NOT by itself a reason (most messages need no reply). Resurrecting a finished thread with a late message is a failure — when in doubt that it's truly still waiting, choose false.
 
 Reply ONLY as strict JSON: {"actionable": boolean, "focus": "one-line focus for the agent if actionable, else empty", "reason": "short factual reason"}.`
   const input = `Agent: ${persona.name}${persona.role ? `, ${persona.role}` : ''}
@@ -470,6 +420,28 @@ Current agenda for this agent:
 ${rendered}
 
 Reply as strict JSON.`
+  return { instructions, input }
+}
+
+/** Cerebellum classifier: given the agenda + persona, decide if a
+ *  wake is justified. Strict JSON. Falls back to "actionable=false"
+ *  on any error so a classifier outage doesn't burn brain calls on
+ *  every heartbeat. */
+export async function classifyAgendaActionable(args: {
+  persona: { name: string; role: string; style: string; model: string | null; fastModel?: string | null }
+  companyId: string
+  agenda: AgentAgenda
+  /** Optional agent id — when provided, the ledger row is scoped to this
+   *  agent so the per-agent spend rollup ("whose heartbeats burn the most")
+   *  is queryable. Cloud callers (idle.ts) pass `personaId`; the BYOA
+   *  endpoint passes `c.sub`. Older callers can omit it. */
+  agentId?: string
+}): Promise<AgendaVerdict> {
+  const { persona, companyId, agenda } = args
+  if (agenda.cards.length === 0 && agenda.events.length === 0 && agenda.stalls.length === 0) {
+    return { actionable: false, focus: '', reason: 'empty agenda' }
+  }
+  const { instructions, input } = buildAgendaClassifierRequest({ persona, agenda })
   try {
     const client = await getTrackedLlmClient({
       purpose: 'agenda',
@@ -481,7 +453,7 @@ Reply as strict JSON.`
       },
     })
     const r = await client.responses.create({
-      model: env.OPENAI_MODEL_SUPPORT,
+      model: supportModel(persona.model, persona.fastModel),
       instructions,
       input,
       text: { format: { type: 'json_object' } },

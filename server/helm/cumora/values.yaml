@@ -1,0 +1,67 @@
+replicaCount: 1
+
+image:
+  repository: quay.io/yetoneful/cumora-server
+  tag: "0.18.11"
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+# Create this Secret out of band. The chart never stores database credentials
+# or AGENT_RUNTIME_SECRET in a Helm release or ConfigMap.
+existingSecret: cumora
+secretKeys:
+  databaseUrl: DATABASE_URL
+  redisUrl: REDIS_URL
+  runtimeSecret: AGENT_RUNTIME_SECRET
+  adminEmails: CUMORA_ADMIN_EMAILS
+
+service:
+  type: ClusterIP
+  port: 5181
+
+env:
+  serverName: Cumora Server
+  publicUrl: http://localhost:5181
+  publicHost: ""
+  corsOrigins: app://cumora
+  disableDaemonVersionCheck: "true"
+  workspaceRuntimeCleanupEnabled: "false"
+
+persistence:
+  enabled: true
+  existingClaim: ""
+  storageClass: ""
+  accessModes:
+    - ReadWriteOnce
+  size: 10Gi
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  host: cumora.example.com
+  tls: []
+  path: /
+  pathType: Prefix
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
+  seccompProfile:
+    type: RuntimeDefault
+
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
+
+resources: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}

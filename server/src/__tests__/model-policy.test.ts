@@ -1,10 +1,28 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { env } from '../env.js'
-import { enforceModelPolicy, realTaskModel, supportModel } from '../agents/model-policy.js'
+import { __setModelDirectoryForTesting } from '../model-config.js'
+import { enforceModelPolicy, realTaskModel, supportModel, compactionModel } from '../agents/model-policy.js'
 
-const BIG = env.OPENAI_MODEL
-const SMALL = env.OPENAI_MODEL_SUPPORT
+const BIG = 'gpt-big'
+const SMALL = 'gpt-small'
+
+__setModelDirectoryForTesting({
+  activeProviderId: 'test-provider',
+  providers: [{
+    id: 'test-provider',
+    providerType: 'openai-compatible',
+    providerName: 'Test provider',
+    baseUrl: 'https://provider.test/v1',
+    models: { agent: BIG, support: SMALL, compaction: SMALL, image: 'gpt-image', embedding: 'gpt-embed' },
+    apiKeyCiphertext: null,
+    catalogModels: [],
+    combinations: [{
+      id: 'research',
+      name: 'Research',
+      models: { agent: 'combo-main', support: 'combo-fast', compaction: 'combo-summary' },
+    }],
+  }],
+})
 
 test('real tasks may use the big model', () => {
   assert.equal(enforceModelPolicy(BIG, 'agent-turn'), BIG)
@@ -24,6 +42,19 @@ test('support-model calls pass through unchanged for every purpose', () => {
 
 test('helpers resolve the right tier', () => {
   assert.equal(supportModel(), SMALL)
+  assert.equal(compactionModel(), SMALL)
   assert.equal(realTaskModel(null), BIG)
-  assert.equal(realTaskModel('gpt-custom'), 'gpt-custom') // per-agent override wins
+  assert.equal(realTaskModel('gpt-custom'), 'gpt-custom')
+})
+
+test('model combinations resolve per-agent main, support and summary models', () => {
+  assert.equal(realTaskModel('combo:research'), 'combo-main')
+  assert.equal(supportModel('combo:research'), 'combo-fast')
+  assert.equal(compactionModel('combo:research'), 'combo-summary')
+  assert.equal(supportModel('combo:research', 'agent-fast'), 'combo-fast')
+  assert.equal(supportModel('gpt-custom', 'agent-fast'), 'agent-fast')
+})
+
+test('a missing combination fails loudly instead of silently using the server default', () => {
+  assert.throws(() => realTaskModel('combo:missing'), /not available/)
 })

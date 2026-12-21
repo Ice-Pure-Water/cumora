@@ -18,6 +18,8 @@ import { ensureDirectConversation } from './agents/private_chat.js'
 import { CH_MESSAGE_NEW, CH_STATUS } from './redis.js'
 import { enqueueBroadcast, nudgeRealtimeOutbox } from './realtime-outbox.js'
 import { moveAllHandsPeople } from './db/migrations/0017-all-hands-agents-only.js'
+import { getServerPolicy } from './server-policy.js'
+import { cloudComputerId, ensureCloudComputer } from './agents/computer/registry.js'
 
 interface StarterAgent {
   /** Preferred id; we'll suffix on collision. */
@@ -113,10 +115,7 @@ async function uniqueId(preferredId: string): Promise<string> {
  */
 export async function onboardStarterAgents(
   companyId: string,
-  /** When set, the starter agents are created already assigned to this
-   *  computer + engine (used for free-tier BYOA onboarding, where starters
-   *  are seeded onto the user's just-paired machine). Omit for the default
-   *  Cumora Cloud behavior. */
+  /** When set, starter Bots are assigned to this Computer and engine. */
   opts?: { computerId?: string | null; engine?: string | null },
 ): Promise<void> {
   const { rows: stamp } = await pool.query<{
@@ -512,15 +511,10 @@ export async function backfillStarterAgents(): Promise<void> {
          WHERE kind = 'agent' AND company_id IS NOT NULL
       )`,
   )
-  // Only backfill PAID companies. Free tier is BYOA-only: its starters are
-  // deferred until the user pairs a computer (seeded onto that computer at
-  // POST /api/computers/pair). Without this gate the boot backfill seeded 4
-  // starters (NULL computer → repointed to cloud) into every free company on
-  // every boot — the source of thousands of free agents wrongly on Cumora Cloud.
+  const policy = await getServerPolicy()
   const { rows } = await pool.query<{ id: string }>(
     `SELECT c.id FROM companies c
-       JOIN users o ON o.id = c.owner_user_id
-      WHERE COALESCE(o.tier, 'free') <> 'free'
+      WHERE c.id <> 'personal'
         AND (c.starter_seeded_at IS NULL
           OR c.starter_dms_seeded_at IS NULL
           OR c.all_hands_seeded_at IS NULL)`,
@@ -528,8 +522,12 @@ export async function backfillStarterAgents(): Promise<void> {
   if (rows.length === 0) return
   console.log(`[onboard] backfilling ${rows.length} compan${rows.length === 1 ? 'y' : 'ies'} (agents and/or DMs)`)
   for (const { id } of rows) {
-    try { await onboardStarterAgents(id) }
-    catch (e) { console.warn(`[onboard] backfill failed for ${id}`, e) }
+    try {
+      if (policy.managedExecutionEnabled) await ensureCloudComputer(id)
+      await onboardStarterAgents(id, policy.managedExecutionEnabled
+        ? { computerId: cloudComputerId(id), engine: 'managed' }
+        : undefined)
+    } catch (e) { console.warn(`[onboard] backfill failed for ${id}`, e) }
   }
 }
 

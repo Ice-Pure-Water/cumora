@@ -11,11 +11,13 @@ import { afterEach, test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { type EngineHopReport, type EngineRunResult, getAdapter, headlessSpawnOptions, resolveSpawn, runnableEngineIds, secureEngineCapabilityReason } from '../agents/computer/engine.js'
 import { type ProviderProfile, providerProfileEnv } from '../agents/computer/provider-profiles.js'
+import { __setCodexRuntimeHomeForTesting } from '../agents/computer/codex-runtime.js'
 import { CLAUDE_CORE_ENV_KEYS, CLAUDE_TURN_ENV_KEYS } from '../agents/computer/claude-user-settings.js'
 
 const IS_WIN = process.platform === 'win32'
 const ORIGINAL_PATH = process.env.PATH
 const ORIGINAL_PATHEXT = process.env.PATHEXT
+const ORIGINAL_CODEX_HOME = process.env.CODEX_HOME
 const ORIGINAL_UNSANDBOXED = process.env.CUMORA_BYOA_ALLOW_UNSANDBOXED
 const tempDirs: string[] = []
 // Sessions spawn a child process. Track them so a FAILING assertion still tears
@@ -73,6 +75,9 @@ afterEach(async () => {
   else process.env.PATH = ORIGINAL_PATH
   if (ORIGINAL_PATHEXT === undefined) delete process.env.PATHEXT
   else process.env.PATHEXT = ORIGINAL_PATHEXT
+  if (ORIGINAL_CODEX_HOME === undefined) delete process.env.CODEX_HOME
+  else process.env.CODEX_HOME = ORIGINAL_CODEX_HOME
+  __setCodexRuntimeHomeForTesting(null)
   if (ORIGINAL_UNSANDBOXED === undefined) delete process.env.CUMORA_BYOA_ALLOW_UNSANDBOXED
   else process.env.CUMORA_BYOA_ALLOW_UNSANDBOXED = ORIGINAL_UNSANDBOXED
   await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })))
@@ -243,6 +248,7 @@ test('Claude secure mode is fail-closed and strips tool credentials', { skip: IS
   }
   assert.equal(mcpConfig.mcpServers?.cumora?.command, process.execPath)
   assert.deepEqual(mcpConfig.mcpServers?.cumora?.args, [mcpShim])
+  assert.equal(mcpConfig.mcpServers?.cumora?.env?.ELECTRON_RUN_AS_NODE, '1')
   const settingsIndex = captured.argv?.indexOf('--settings') ?? -1
   assert.ok(settingsIndex >= 0)
   const settingsText = captured.argv?.[settingsIndex + 1] ?? '{}'
@@ -298,7 +304,6 @@ test('Claude secure triage stays inside the custom provider model namespace', { 
   }), 'utf8')
   const env = secureClaudeEnv(root, {
     CLAUDE_CONFIG_DIR: configDir,
-    CUMORA_TRIAGE_MODEL: undefined,
     ANTHROPIC_SMALL_FAST_MODEL: undefined,
   })
   const configured = await getAdapter('claude').classify({
@@ -717,6 +722,7 @@ test('Codex one-shot paths send prompts through stdin', async () => {
       && arg.includes(`command=${JSON.stringify(process.execPath)}`)
       && arg.includes(`args=[${JSON.stringify(mcpShim)}]`)
       && arg.includes(`CUMORA_AGENT_IPC_DIR=${JSON.stringify(join(root, 'private-ipc'))}`)
+      && arg.includes('ELECTRON_RUN_AS_NODE="1"')
       && arg.includes('enabled_tools=["cli"]')
       && arg.includes('required=true'),
   ))
@@ -961,6 +967,12 @@ async function startFakeCodexSession(opts: { resume?: string; source?: string; v
   tempDirs.push(root)
   const home = join(root, 'home')
   await mkdir(home, { recursive: true })
+  const codexRuntimeHome = join(root, 'isolated-codex-runtime')
+  const codexHome = join(root, 'isolated-personal-codex')
+  await mkdir(codexRuntimeHome, { recursive: true })
+  await mkdir(codexHome, { recursive: true })
+  process.env.CODEX_HOME = codexHome
+  __setCodexRuntimeHomeForTesting(codexRuntimeHome)
   const binDir = join(root, 'bin')
   if (opts.source !== undefined) {
     await mkdir(binDir)
@@ -1083,7 +1095,11 @@ test('Codex Fast Mode reaches fresh, resumed and fallback threads without changi
   tempDirs.push(root)
   const binDir = join(root, 'bin')
   const home = join(root, 'home')
-  await Promise.all([mkdir(binDir), mkdir(home)])
+  const codexRuntimeHome = join(root, 'isolated-codex-runtime')
+  const codexHome = join(root, 'isolated-personal-codex')
+  await Promise.all([mkdir(binDir), mkdir(home), mkdir(codexRuntimeHome), mkdir(codexHome)])
+  process.env.CODEX_HOME = codexHome
+  __setCodexRuntimeHomeForTesting(codexRuntimeHome)
   await writeFakeCli(binDir, 'codex', `
 require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
   const msg = JSON.parse(line)
@@ -1521,7 +1537,7 @@ if (argv.includes('--input-format')) {
     const home = join(root, profile.id)
     await mkdir(home)
     const env = providerProfileEnv(secureClaudeEnv(root, {
-      CLAUDE_CONFIG_DIR: configDir, CUMORA_ENGINE_MODEL: 'host-big', CUMORA_TRIAGE_MODEL: 'host-fast',
+      CLAUDE_CONFIG_DIR: configDir,
       CLAUDE_CODE_OAUTH_TOKEN: 'host-oauth',
     }), profile)
     const captures: string[] = []

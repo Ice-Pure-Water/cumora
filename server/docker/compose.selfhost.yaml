@@ -1,0 +1,114 @@
+name: cumora
+
+x-cumora-build: &cumora-build
+  context: ../..
+  dockerfile: server/docker/cumora-server.Dockerfile
+
+x-cumora-environment: &cumora-environment
+  NODE_ENV: production
+  HOST: 0.0.0.0
+  PORT: "5181"
+  DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env.selfhost}
+  REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+  AGENT_RUNTIME_SECRET: ${AGENT_RUNTIME_SECRET:?Set AGENT_RUNTIME_SECRET in .env.selfhost}
+  CUMORA_ADMIN_EMAILS: ${CUMORA_ADMIN_EMAILS:?Set CUMORA_ADMIN_EMAILS in .env.selfhost}
+  CUMORA_AUTH_DONE_URL: ${CUMORA_PUBLIC_URL:-http://localhost:5181}/
+  CUMORA_INVITE_BASE_URL: ${CUMORA_PUBLIC_URL:-http://localhost:5181}/
+  PUBLIC_HOST: ${PUBLIC_HOST:-${CUMORA_PUBLIC_URL:-http://localhost:5181}}
+  CUMORA_CORS_ORIGINS: ${CUMORA_CORS_ORIGINS:-app://cumora}
+  CUMORA_UPLOAD_DIR: /data/uploads
+  CUMORA_SELF_HOSTED: "1"
+  CUMORA_SERVER_NAME: ${CUMORA_SERVER_NAME:-Cumora Server}
+  CUMORA_DISABLE_DAEMON_VERSION_CHECK: "1"
+  WORKSPACE_RUNTIME_CLEANUP_ENABLED: "false"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-cumora}
+      POSTGRES_USER: ${POSTGRES_USER:-cumora}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.selfhost}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    image: ${CUMORA_IMAGE:-cumora-server:selfhost}
+    build: *cumora-build
+    restart: "no"
+    command: ["npm", "run", "migrate"]
+    environment: *cumora-environment
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  server:
+    image: ${CUMORA_IMAGE:-cumora-server:selfhost}
+    build: *cumora-build
+    restart: unless-stopped
+    command: ["npm", "run", "server:start"]
+    environment: *cumora-environment
+    volumes:
+      - cumora_uploads:/data/uploads
+    ports:
+      - "127.0.0.1:${CUMORA_BIND_PORT:-5181}:5181"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:5181/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 30s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["public"]
+    restart: unless-stopped
+    environment:
+      CUMORA_PUBLIC_DOMAIN: ${CUMORA_PUBLIC_DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile.selfhost:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      server:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  cumora_uploads:
+  caddy_data:
+  caddy_config:

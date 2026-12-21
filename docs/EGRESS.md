@@ -10,7 +10,7 @@ one actually implements.
 | `server/src/og.ts` | Caller-supplied `http(s)` URL | DNS lookup, `BlockList`, connect to a resolved public address | Manual, each hop re-checked | 6s, 1 MB, 5 redirects, Redis cache |
 | `server/src/agents/image-fetcher.ts` `fetchImageBytes` | Caller-supplied image URL | Same shape as `og.ts`: reject the answer set if any address is non-public, then connect to a validated address | Manual, each hop re-checked | 5s, 10 MB, 5 redirects, content-type allowlist; failures are cached and dropped |
 | `server/src/agents/skills.ts` | Operator `SKILLHUB_URL` only. An agent cannot pass an install URL | None. No DNS or IP check | `redirect: 'error'` | 10s timeout; 100 files, 256 KB each |
-| `server/src/oauth.ts` `mirrorAvatar` | The URL returned by Google, GitHub, or a configured GitLab | None | `fetch` default | 5s, 2 MB, allowlisted image types. Failure returns the original URL |
+| `server/src/agents/computer/registry.ts` | Fixed `https://registry.npmjs.org/cumora/latest` version metadata | Fixed public host | Fetch default redirect handling | One lookup per process per hour; disabled with `CUMORA_DISABLE_DAEMON_VERSION_CHECK=true` |
 
 `router.ts` comments that centralizing fetches would let one place enforce
 size, time, and SSRF checks. That central client does not exist. New outbound

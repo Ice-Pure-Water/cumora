@@ -15,6 +15,7 @@ import { storage, freshenMessageAttachments, type StoredAttachment } from '../st
 import { normalizeAttachments } from '../../../shared/attachments.js'
 import { CAPPED_LIST_ORDER } from '../calendar.js'
 import { env } from '../env.js'
+import { serverModelDefaults } from '../model-config.js'
 import type { CliAttachmentRead, CliResult, CliSideEffect } from './cli-result.js'
 import { fetchImageBytes } from './image-fetcher.js'
 import { stripLoneSurrogates } from './text-safety.js'
@@ -2629,7 +2630,7 @@ async function generateAndUploadImage(opts: {
   prompt: string
   size: string
   /** Tenant for sub2api routing. When null, falls back to the legacy
-   *  shared OPENAI_API_KEY. */
+   *  active server model provider. */
   tenant: string | null
   /** Agent invoking the tool (for ledger attribution). The peer-agent claim
    *  on this work uses the same id, so we already have it at every callsite. */
@@ -2647,7 +2648,7 @@ async function generateAndUploadImage(opts: {
     extras: { size: opts.size, promptPreview: opts.prompt.slice(0, 120) },
   })
   const r = await client.images.generate({
-    model: env.OPENAI_IMAGE_MODEL,
+    model: serverModelDefaults().models.image,
     prompt: opts.prompt,
     size,
     n: 1,
@@ -2738,7 +2739,7 @@ async function cmdImage(parsed: ParsedArgs): Promise<CliResult> {
       : size === 'tall' ? '1024×1536'
       : '1024×1024'
     return ok([
-      `generated ${dim} · ${Math.round(att.size / 1024)}KB · ${env.OPENAI_IMAGE_MODEL}`,
+      `generated ${dim} · ${Math.round(att.size / 1024)}KB · ${serverModelDefaults().models.image}`,
       `name: ${att.name}`,
       `url:  ${att.url}`,
       `key:  ${att.key}`,

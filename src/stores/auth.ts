@@ -7,14 +7,13 @@ import { create } from 'zustand'
 import type { ServerCapabilities } from '@/api/client'
 import { commitIfEpochCurrent } from './contextEpoch'
 import { usePairingCodes } from './pairing-codes'
+import { getServerSetup, removeServerToken, writeCurrentServerToken } from '@/lib/server-setup'
 
 export interface AuthCompany {
   id: string
   name: string
   slug: string
   role: string
-  /** plan tier of the company (owner's tier). 'free' agents are BYOA-only. */
-  tier?: 'free' | 'pro' | 'max' | string
 }
 
 export interface AuthUser {
@@ -46,6 +45,8 @@ interface AuthState {
   setActiveCompany: (id: string) => void
   addCompany: (c: AuthCompany) => void
   removeCompany: (id: string, nextCompanyId: string | null) => boolean
+  /** Switch the active Server's session without deleting that Server's saved token. */
+  switchServer: (token: string | null) => void
   clear: () => void
   markReady: () => void
 }
@@ -166,10 +167,23 @@ export const useAuth = create<AuthState>((set) => ({
     resetWorkspaceStores()
     return true
   },
+  switchServer(token) {
+    usePairingCodes.getState().clear()
+    writeCurrentServerToken(token)
+    localStorage.removeItem(COMPANY_KEY)
+    set((s) => ({
+      token, user: null, companies: [], activeCompanyId: null,
+      ready: false, serverCapabilities: null, contextEpoch: s.contextEpoch + 1,
+    }))
+    resetWorkspaceStores()
+    void import('@/api/client').then(({ ws }) => ws.reconnect())
+  },
   clear() {
     usePairingCodes.getState().clear()
     localStorage.removeItem(TOKEN_KEY)
     localStorage.removeItem(COMPANY_KEY)
+    const activeServer = getServerSetup()
+    if (activeServer) removeServerToken(activeServer.origin)
     set((s) => ({
       token: null,
       user: null,

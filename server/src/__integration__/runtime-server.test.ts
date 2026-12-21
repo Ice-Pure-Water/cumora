@@ -1088,6 +1088,88 @@ test('[integration] runtime: offboarding that wins the participant lock cancels 
   assert.equal(ledgerCount, 0)
 })
 
+test('[integration] runtime: local agenda triage ledger preserves purpose=agenda', async () => {
+  const { agentId, token } = await seedAgent()
+  const recorded = await call('/runtime/triage', {
+    token,
+    body: {
+      source: 'byoa-codex',
+      purpose: 'agenda',
+      model: 'local-fast-test',
+      actionable: true,
+      reason: 'assigned card is due',
+      usage: { inputTokens: 12, cachedInputTokens: 0, cacheCreationTokens: 0, outputTokens: 3 },
+      daemonVersion: 'test-version',
+    },
+  })
+  assert.equal(recorded.status, 200)
+  let ledgerRows: Array<{ purpose: string; model: string }> = []
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    const result = await pool.query<{ purpose: string; model: string }>(
+      `SELECT purpose, model FROM llm_calls WHERE agent_id = $1 AND purpose = 'agenda'`,
+      [agentId],
+    )
+    ledgerRows = result.rows
+    if (ledgerRows.length) break
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+  assert.equal(ledgerRows.length, 1)
+  assert.equal(ledgerRows[0]?.purpose, 'agenda')
+  assert.equal(ledgerRows[0]?.model, 'local-fast-test')
+})
+
+test('[integration] runtime: BYOA agenda endpoint returns local classifier input and revalidates positive decisions', async () => {
+  const { agentId, companyId, token } = await seedAgent()
+  const boardId = `board-${randomUUID()}`
+  const todoColumnId = `col-todo-${randomUUID()}`
+  const doneColumnId = `col-done-${randomUUID()}`
+  const cardId = `card-${randomUUID()}`
+  await pool.query(
+    `INSERT INTO boards (id, company_id, title, created_by) VALUES ($1, $2, 'Agenda test', 'test-owner')`,
+    [boardId, companyId],
+  )
+  await pool.query(
+    `INSERT INTO board_columns (id, board_id, title, position) VALUES
+       ($1, $3, 'To Do', 0), ($2, $3, 'Done', 1)`,
+    [todoColumnId, doneColumnId, boardId],
+  )
+  await pool.query(
+    `INSERT INTO board_cards (id, board_id, column_id, title, position, assignee_id, created_by)
+     VALUES ($1, $2, $3, 'Run locally', 0, $4, 'test-owner')`,
+    [cardId, boardId, todoColumnId, agentId],
+  )
+
+  const payload = await call('/runtime/agenda', { method: 'GET', token })
+  assert.equal(payload.status, 200)
+  assert.equal(payload.body?.actionable, true)
+  assert.match(payload.body?.instructions ?? '', /strict JSON/i)
+  assert.match(payload.body?.input ?? '', /Run locally/)
+  assert.equal(payload.body?.counts?.cards, 1)
+  const { rows: callsAfterPayload } = await pool.query<{ count: number }>(
+    `SELECT COUNT(*)::int AS count FROM llm_calls WHERE agent_id = $1 AND purpose = 'agenda'`,
+    [agentId],
+  )
+  assert.equal(callsAfterPayload[0]?.count, 0, 'agenda payload preparation must not call a Server model')
+
+  const decision = await call('/runtime/agenda/decision', {
+    token,
+    body: { actionable: true, focus: 'Run locally', reason: 'assigned card' },
+  })
+  assert.equal(decision.status, 200)
+  assert.equal(decision.body?.actionable, true)
+  assert.match(decision.body?.brief ?? '', new RegExp(cardId))
+
+  // A positive local verdict is only advisory. If shared state changes before
+  // finalization, the Server must suppress the stale task.
+  await pool.query(`UPDATE board_cards SET column_id = $1 WHERE id = $2`, [doneColumnId, cardId])
+  const staleDecision = await call('/runtime/agenda/decision', {
+    token,
+    body: { actionable: true, focus: 'Run locally', reason: 'stale local verdict' },
+  })
+  assert.equal(staleDecision.status, 200)
+  assert.equal(staleDecision.body?.actionable, false)
+})
+
 // ── payload validation ────────────────────────────────────────────────
 
 test('[integration] runtime: /events 400 when runId / kind / title is missing', async () => {

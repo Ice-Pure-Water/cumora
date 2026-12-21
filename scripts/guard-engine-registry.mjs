@@ -165,10 +165,10 @@ const CHECKS = [
   },
   {
     file: 'server/src/agents/computer/registry.ts',
-    what: 'listAgentsForComputer default model fallback',
-    body: (s) => extract(s, /export async function listAgentsForComputer[\s\S]*?return rows\.map\(\(r\) => \{([\s\S]*?)\n\s{2}\}\)/),
-    needle: (id) => `r.engine === '${id}'`,
-    fix: "add a default model fallback for '<id>' in listAgentsForComputer",
+    what: 'ENGINE_DEPLOY_MODEL_DEFAULTS',
+    body: (s) => extract(s, /const ENGINE_DEPLOY_MODEL_DEFAULTS: Record<[^=]+ = \{([\s\S]*?)\n\}/),
+    needle: (id) => `${id}: null`,
+    fix: "add an explicit model-default policy for '<id>' (normally null so the local engine owns it)",
   },
   {
     file: 'server/src/agents/computer/daemon.ts',

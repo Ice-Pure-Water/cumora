@@ -53,9 +53,14 @@ async function seedSleepingScannerAgent(): Promise<{ companyId: string; agentId:
     )
   }
   await pool.query(
-    `INSERT INTO participants (id, company_id, kind, name, role, initial, avatar_bg, status, bio, tools, system_prompt)
-     VALUES ($1, $2, 'agent', 'Scanner', 'Strategist', 'S', '#abcdef', 'avail', 'I watch.', $3::jsonb, 'You are Scanner.')`,
-    [agentId, companyId, JSON.stringify(['bash', 'background.scan'])],
+    `INSERT INTO computers (id, company_id, name, kind, available_engines, status)
+     VALUES ($1, $2, 'Sleeping Laptop', 'local', '["claude"]'::jsonb, 'offline')`,
+    [`laptop-${companyId}`, companyId],
+  )
+  await pool.query(
+    `INSERT INTO participants (id, company_id, kind, name, role, initial, avatar_bg, status, bio, tools, system_prompt, computer_id, engine)
+     VALUES ($1, $2, 'agent', 'Scanner', 'Strategist', 'S', '#abcdef', 'avail', 'I watch.', $3::jsonb, 'You are Scanner.', $4, 'claude')`,
+    [agentId, companyId, JSON.stringify(['bash', 'background.scan']), `laptop-${companyId}`],
   )
   await pool.query(
     `INSERT INTO conversations (id, kind, title, members, tag, company_id)

@@ -21,7 +21,7 @@
  *   - `avatars/`           — portraits (the only unsigned R2 prefix)
  */
 import { writeFile, mkdir, readdir, readFile, stat, unlink } from 'node:fs/promises'
-import { basename, join, resolve, dirname } from 'node:path'
+import { basename, join, dirname } from 'node:path'
 import { createHmac } from 'node:crypto'
 import {
   S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand,
@@ -29,6 +29,7 @@ import {
 } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 import { env } from './env.js'
+import { resolveUploadDirectory } from './server-config.js'
 import {
   ATTACHMENT_MAX_FILE_BYTES,
   ATTACHMENT_MAX_TOTAL_BYTES,
@@ -76,7 +77,7 @@ export function signedUrlExpiresSoon(raw: string, leewaySeconds = 300): boolean 
 /** Local fallback directory. Same path the static handler historically
  *  served from, so existing /uploads/<file> URLs keep working after the
  *  abstraction lands. */
-export const UPLOAD_DIR = resolve(process.cwd(), 'server/uploads')
+export const UPLOAD_DIR = resolveUploadDirectory(process.cwd(), process.env.CUMORA_UPLOAD_DIR)
 
 /** The chat-upload MIME allowlist also defines the extension and renderer kind
  *  for a new object. Message persistence derives both from stored metadata. */

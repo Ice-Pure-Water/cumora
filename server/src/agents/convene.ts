@@ -2,7 +2,7 @@ import { getTrackedLlmClient } from './llm-ledger.js'
 import type { ResponseInputItem } from 'openai/resources/responses/responses'
 import { randomUUID } from 'node:crypto'
 import { pool } from '../db/pool.js'
-import { env } from '../env.js'
+import { supportModel } from './model-policy.js'
 import { enforceModelPolicy, realTaskModel } from './model-policy.js'
 import { CH_CONVENE, publish } from '../redis.js'
 import { getPersona, buildSystemPrompt } from './personas.js'
@@ -288,7 +288,7 @@ Topic of this convene: ${args.topic}`
   const r = await client.responses.create({
     // A convene speech is the agent's real spoken contribution that humans
     // read — a real task, so the big model is sanctioned here too.
-    model: enforceModelPolicy(realTaskModel(persona.model), 'convene-speech'),
+    model: enforceModelPolicy(realTaskModel(persona.model), 'convene-speech', persona.model),
     instructions: sys,
     input: [
       ...snapshot.groundingHistory,
@@ -426,7 +426,7 @@ async function classifyDecision(args: { sessionId: string; topic: string }): Pro
       extras: { sessionId: args.sessionId, topic: args.topic.slice(0, 120) },
     })
     const r = await client.responses.create({
-      model: env.OPENAI_MODEL_SUPPORT,
+      model: supportModel(),
       instructions: 'Reply ONLY with strict JSON: {"reached": boolean, "headline": "string", "body": "string"}. headline ≤ 12 words. body ≤ 40 words.',
       input: `Convene topic: ${args.topic}\n\nTranscript:\n${transcript}\n\nDid the team reach a decision? If yes summarize it. Reply as strict JSON.`,
       text: { format: { type: 'json_object' } },

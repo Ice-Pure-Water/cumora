@@ -1,0 +1,24 @@
+# AKS example; install/configure an ingress controller and Azure Disk CSI separately.
+replicaCount: 1
+image:
+  repository: myregistry.azurecr.io/cumora-server
+  tag: "0.18.11"
+existingSecret: cumora
+persistence:
+  enabled: true
+  storageClass: managed-csi
+  accessModes: [ReadWriteOnce]
+  size: 20Gi
+ingress:
+  enabled: true
+  className: webapprouting.kubernetes.azure.com
+  annotations: {}
+  host: cumora.example.com
+  tls:
+    - secretName: cumora-tls
+      hosts: [cumora.example.com]
+env:
+  serverName: Cumora Server
+  publicUrl: https://cumora.example.com
+  publicHost: https://cumora.example.com
+  corsOrigins: app://cumora

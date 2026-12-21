@@ -1,0 +1,6 @@
+apiVersion: v2
+name: cumora-server
+description: Single-Server Cumora deployment with external PostgreSQL and Redis
+type: application
+version: 0.1.0
+appVersion: "0.18.11"

@@ -172,7 +172,7 @@ RUN chmod +x /usr/local/bin/agent-entrypoint /usr/local/bin/cumora-agent-bootstr
 #   CUMORA_AGENT_RUNTIME_TOKEN signed JWT pinning agentId + companyId
 #   CUMORA_PG_URL              postgres://agent_<id>:<pw>@…/cumora  (FUSE backend)
 #   CUMORA_AGENT_IDLE_MS       ms before the Pod idle-times-out and exits
-#   OPENAI_API_KEY             agent's LLM key
+#   CUMORA_SERVER_MODEL_SETTINGS  runtime JSON snapshot of the active server model directory
 ENV CUMORA_RUNTIME_CLIENT=http \
     NODE_ENV=production \
     DISPLAY=:99 \

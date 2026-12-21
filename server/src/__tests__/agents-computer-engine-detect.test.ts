@@ -7,10 +7,6 @@ import { after, afterEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 
 process.env.CUMORA_RUNTIME_CLIENT = 'http'
-process.env.CUMORA_DEFAULT_CLAUDE_MODEL = 'claude-opus-4-7'
-process.env.CUMORA_DEFAULT_GEMINI_MODEL = 'gemini-2.5-pro'
-process.env.CUMORA_DEFAULT_QWEN_MODEL = 'qwen3-coder-plus'
-process.env.CUMORA_DEFAULT_ANTIGRAVITY_MODEL = 'Gemini 3.5 Flash (High)'
 process.env.OPENAI_API_KEY ??= 'test-key'
 
 const registry = await import('../agents/computer/registry.js')
@@ -76,7 +72,7 @@ test('sanitizeDetectedEngines drops unknown ids and fills missing bins', () => {
   ])
 })
 
-test('listAgentsForComputer keeps an explicit model and pins CUMORA_DEFAULT_* when empty', async () => {
+test('listAgentsForComputer keeps an explicit model and leaves unpinned engines on their local default', async () => {
   installPoolMock(({ sql }) => {
     if (/FROM participants/.test(sql)) {
       return { rows: [
@@ -92,13 +88,13 @@ test('listAgentsForComputer keeps an explicit model and pins CUMORA_DEFAULT_* wh
   const agents = await registry.listAgentsForComputer('comp-1')
   assert.equal(agents[0]?.model, 'stale-pin')
   assert.equal(agents[0]?.fastModel, 'haiku')
-  assert.equal(agents[1]?.model, 'claude-opus-4-7')
+  assert.equal(agents[1]?.model, null)
   assert.equal(agents[1]?.engine, 'claude')
-  assert.equal(agents[2]?.model, 'Gemini 3.5 Flash (High)')
+  assert.equal(agents[2]?.model, null)
   assert.equal(agents[2]?.engine, 'antigravity')
-  assert.equal(agents[3]?.model, 'gemini-2.5-pro')
+  assert.equal(agents[3]?.model, null)
   assert.equal(agents[3]?.engine, 'gemini')
-  assert.equal(agents[4]?.model, 'qwen3-coder-plus')
+  assert.equal(agents[4]?.model, null)
   assert.equal(agents[4]?.engine, 'qwen')
 })
 

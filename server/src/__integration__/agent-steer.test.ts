@@ -131,6 +131,25 @@ function makeToolStub(handlers: Record<string, (parsed: Record<string, unknown>,
   }
 }
 
+async function seedWakeAgent(agentId: string): Promise<void> {
+  const companyId = `c-${randomUUID().slice(0, 8)}`
+  const ownerId = `u-${randomUUID().slice(0, 8)}`
+  await pool.query(
+    `INSERT INTO companies (id, name, slug, owner_user_id) VALUES ($1, $2, $3, $4)`,
+    [companyId, `Wake ${companyId}`, companyId, ownerId],
+  )
+  await pool.query(
+    `INSERT INTO computers (id, company_id, name, kind, available_engines, status)
+     VALUES ($1, $2, 'Cumora Cloud', 'cloud', '["managed"]'::jsonb, 'online')`,
+    [`cloud-${companyId}`, companyId],
+  )
+  await pool.query(
+    `INSERT INTO participants (id, company_id, kind, name, role, initial, avatar_bg, status, computer_id, engine)
+     VALUES ($1, $2, 'agent', $3, 'tester', 'A', '#abcdef', 'avail', $4, 'managed')`,
+    [agentId, companyId, `Agent ${agentId}`, `cloud-${companyId}`],
+  )
+}
+
 async function seedConvo(): Promise<{ companyId: string; agentId: string; humanId: string; conversationId: string }> {
   const companyId = `c-${randomUUID().slice(0, 8)}`
   const agentId = `agent-${randomUUID().slice(0, 8)}`
@@ -446,6 +465,7 @@ test('[integration] wake stream revalidates authorization before delivering an e
 
 test('[integration] wire: scheduler.wakeAgent routes BOTH wake AND steer when agent is busy', async () => {
   const agentId = `agent-${randomUUID().slice(0, 8)}`
+  await seedWakeAgent(agentId)
   const res = makeFakeSseResponse()
   await attachWakeStream(agentId, res)
   await new Promise((r) => setTimeout(r, 100))
@@ -477,6 +497,7 @@ test('[integration] wire: scheduler.wakeAgent routes BOTH wake AND steer when ag
 
 test('[integration] wire: scheduler.wakeAgent does NOT deliver steer when agent is idle', async () => {
   const agentId = `agent-${randomUUID().slice(0, 8)}`
+  await seedWakeAgent(agentId)
   const res = makeFakeSseResponse()
   await attachWakeStream(agentId, res)
   await new Promise((r) => setTimeout(r, 100))
@@ -879,6 +900,7 @@ test('[integration] real HTTP wire: parseSseStream consumes attachWakeStream out
 
 test('[integration] rate limit: scheduler drops steers past 30/min — wake still fires', async () => {
   const agentId = `agent-${randomUUID().slice(0, 8)}`
+  await seedWakeAgent(agentId)
   await _resetSteerRateForTests(agentId)
   const res = makeFakeSseResponse()
   await attachWakeStream(agentId, res)

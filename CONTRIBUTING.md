@@ -31,7 +31,7 @@ still run Node 20 while CI validates Node 24; those are different runtimes.
 
 ```bash
 createdb -h localhost cumora
-export OPENAI_API_KEY=sk-...        # the only hard-required env var
+# Model providers and keys are configured in Admin → Models
 
 npm run setup                     # root + email-gate + r2-gate dependencies
 npm run dev:all                     # Vite renderer on :5180 + API server on :5181
@@ -43,9 +43,9 @@ dependencies live in each worker's `package.json`.
 
 Open http://localhost:5180 for the web app, or `npm run electron:dev` for the
 desktop shell. Database migrations are applied via `npm run migrate` (run
-automatically by `dev:all` and `electron:dev`), and seeded on boot with a starter team. Everything else (OAuth login, email, storage, push, the
+automatically by `dev:all` and `electron:dev`), and seeded on boot with a starter team. Everything else (email, storage, push, the
 sub2api LLM gateway) soft-disables when its env vars are unset — see
-[`.env.example`](.env.example).
+[`.env.example`](.env.example). Sign-in uses email + password.
 
 Component-specific setup lives in [`docs/`](docs/): `BYOA.md` (the local-engine
 daemon), `MOBILE_IOS.md`, `PUSH_NOTIFICATIONS.md`, `email.md`, `API.md`,

@@ -12,8 +12,16 @@ export const CODEX_RUNTIME_CONFIG_ARGS = [
   '-c', 'memories.use_memories=false',
 ]
 
+let testRuntimeHome: string | null = null
+
+/** Test-only override so account-bound CLI tests never read a developer's
+ * personal `~/.cumora/codex-runtime/config.toml`. Production code must not set it. */
+export function __setCodexRuntimeHomeForTesting(home: string | null): void {
+  testRuntimeHome = home
+}
+
 export function codexRuntimeHome(): string {
-  return join(homedir(), '.cumora', 'codex-runtime')
+  return testRuntimeHome ?? join(homedir(), '.cumora', 'codex-runtime')
 }
 
 interface SharedAuth { source: string; fileId: string; symlink?: true }

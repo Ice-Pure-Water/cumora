@@ -13,25 +13,24 @@
  * recency-only retrieval. That way a transient OpenAI outage doesn't
  * break the entire wake cycle.
  */
-import OpenAI from 'openai'
-import { env } from '../env.js'
 import { pool } from '../db/pool.js'
+import { runtimeServerModelSettings } from '../model-config.js'
+import { getLlmClient } from '../llm.js'
+import { serverModelDefaults } from '../model-config.js'
 
-const EMBED_MODEL = 'text-embedding-3-small'
+const EMBED_MODEL = (): string => serverModelDefaults().models.embedding
 const EMBED_DIM = 1536
 /** OpenAI accepts up to ~8K tokens per input; we cap at 8K characters
  *  (~2K tokens) which is plenty for a single memory entry or a few
  *  recent inbox messages. */
 const MAX_INPUT_CHARS = 8000
 
-const client = new OpenAI({ apiKey: env.OPENAI_API_KEY })
-
 /** Test-only override. When set, every {@link embedText} call returns
  *  whatever this function produces — bypassing the real OpenAI
  *  embeddings API. Production code never sets this; integration tests
  *  use it to make memory writes deterministic without spending
  *  embedding credits OR depending on the test runner having a real
- *  OPENAI_API_KEY in env. */
+ *  server model provider in Admin → Models. */
 let testEmbedOverride: ((text: string) => string | null | Promise<string | null>) | null = null
 export function __setEmbedTextOverrideForTesting(fn: typeof testEmbedOverride): void {
   testEmbedOverride = fn
@@ -44,8 +43,12 @@ export async function embedText(text: string): Promise<string | null> {
   if (!trimmed) return null
   if (testEmbedOverride) return testEmbedOverride(trimmed)
   try {
+    const [client, settings] = await Promise.all([
+      getLlmClient(null),
+      runtimeServerModelSettings(),
+    ])
     const resp = await client.embeddings.create({
-      model: EMBED_MODEL,
+      model: settings.models.embedding || EMBED_MODEL(),
       input: trimmed.length > MAX_INPUT_CHARS ? trimmed.slice(0, MAX_INPUT_CHARS) : trimmed,
     })
     const vec = resp.data[0]?.embedding

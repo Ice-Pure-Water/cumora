@@ -5,12 +5,14 @@ import { ConditionalPostHogProvider } from './components/ConditionalPostHogProvi
 import { PostHogAppTracker } from './components/PostHogAppTracker'
 import { initObservability } from './lib/observability'
 import { isElectron } from './lib/runtime'
+import { ensureLocalWorkspaceId } from './lib/server-setup'
 import { bootNative, isNativePlatform } from './lib/native'
 import '@/lib/theme'
 
 if (isElectron) document.body.classList.add('electron')
 if (isNativePlatform()) document.body.classList.add('native', `native-${typeof window !== 'undefined' && (window as { Capacitor?: { getPlatform?: () => string } }).Capacitor?.getPlatform?.() || ''}`)
 
+ensureLocalWorkspaceId()
 void initObservability()
 void bootNative()
 

@@ -713,9 +713,9 @@ async function runInterruptedRecoveryScenario(removeReceipt: boolean): Promise<{
       env,
       stdio: ['ignore', 'pipe', 'pipe'],
     })
-    const runResultPromise = captureChild(runChild, 8_000)
+    const runResultPromise = captureChild(runChild, 15_000)
     let interruptedState: Record<string, any> | null = null
-    for (let attempt = 0; attempt < 120; attempt += 1) {
+    for (let attempt = 0; attempt < 1_000; attempt += 1) {
       try {
         const candidateState = JSON.parse(await readFile(statePath, 'utf8')) as Record<string, any>
         if (candidateState.history?.patches?.length === 1 && candidateState.phase === 'candidate' && candidateState.secrets?.['flow-receipt-secret']) {

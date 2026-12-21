@@ -24,7 +24,8 @@ npx cumora agent computer [--server <your-server-url>]
 ```
 
 `--server` is optional; it defaults to `https://api.cumora.ai`. Pass it when
-you self-host.
+you self-host, or set `CUMORA_SERVER_URL` so every daemon command uses your
+server by default.
 
 Requires **Node ≥ 18** and a supported CLI on your `PATH`. Secure mode supports
 Claude Code **≥ 2.1.248** on macOS/Linux/WSL2 and Codex **≥ 0.138.0** on

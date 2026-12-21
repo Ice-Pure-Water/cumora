@@ -135,10 +135,9 @@ export function resolveUnlistedModelOption(
  * actually means before choosing it.
  *
  * The hint is labelled as the *local* default on purpose: the catalog only
- * knows this computer's CLI settings, while the server may still apply a
- * deployment-level pin (`CUMORA_DEFAULT_*_MODEL`) that the app never sees.
- * Naming the model without naming where it came from would read as a promise
- * about which model actually runs.
+ * knows this computer's CLI settings. A Computer's per-engine default or an
+ * Agent pin may still take precedence, so the hint names the source rather than
+ * promising which model actually runs.
  *
  * Nothing is quoted from a catalog we cannot vouch for — not the rows, and not
  * the default either: on an `unverified` catalog the fast default came from the

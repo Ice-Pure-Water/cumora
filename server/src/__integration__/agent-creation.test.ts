@@ -39,8 +39,7 @@ after(async () => { await teardownAll() })
 function input(overrides: Partial<Parameters<typeof createAgentRecord>[0]> = {}) {
   return {
     companyId: COMPANY_ID,
-    tier: 'pro' as const,
-    maxActiveAgents: 20,
+    maxActiveAgents: null,
     requestId: 'agent-create-request-1',
     name: 'Atomic Atlas',
     role: 'Researcher',

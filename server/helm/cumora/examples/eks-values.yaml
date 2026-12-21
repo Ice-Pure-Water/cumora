@@ -1,0 +1,24 @@
+# EKS example; install AWS Load Balancer Controller and EBS CSI driver separately.
+replicaCount: 1
+image:
+  repository: 123456789012.dkr.ecr.us-east-1.amazonaws.com/cumora-server
+  tag: "0.18.11"
+existingSecret: cumora
+persistence:
+  enabled: true
+  storageClass: gp3
+  accessModes: [ReadWriteOnce]
+  size: 20Gi
+ingress:
+  enabled: true
+  className: alb
+  annotations:
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+  host: cumora.example.com
+  tls: []
+env:
+  serverName: Cumora Server
+  publicUrl: https://cumora.example.com
+  publicHost: https://cumora.example.com
+  corsOrigins: app://cumora

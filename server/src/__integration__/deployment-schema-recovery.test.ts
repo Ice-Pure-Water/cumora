@@ -35,6 +35,7 @@ async function runVerifier(cwd = repoRoot, script = buildSchemaVerifierScript())
     ...process.env,
     DATABASE_URL: databaseUrl(),
     NODE_ENV: process.env.NODE_ENV ?? 'test',
+    NODE_NO_WARNINGS: '1',
     OPENAI_API_KEY: process.env.OPENAI_API_KEY ?? 'integration-test-key',
     NODE_PATH: process.env.NODE_PATH ?? join(repoRoot, 'node_modules'),
   }

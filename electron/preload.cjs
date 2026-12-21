@@ -15,6 +15,28 @@ contextBridge.exposeInMainWorld('cumora', {
    * Native OS-level focus state of the MAIN window. Reliable substitute
    * for `document.hasFocus()`, which can mis-report on Electron/macOS.
    */
+  computer: {
+    doctor: () => ipcRenderer.invoke('computer:doctor'),
+    status: () => ipcRenderer.invoke('computer:status'),
+    connect: (input) => ipcRenderer.invoke('computer:connect', input),
+    startSaved: (force = false) => ipcRenderer.invoke('computer:start-saved', force),
+    stop: () => ipcRenderer.invoke('computer:stop'),
+    setActiveServer: (origin) => ipcRenderer.invoke('computer:set-active-server', origin),
+    setAutoStart: (enabled) => ipcRenderer.invoke('computer:set-auto-start', enabled),
+  },
+
+  server: {
+    defaults: () => ipcRenderer.invoke('server:defaults'),
+    probe: (config) => ipcRenderer.invoke('server:probe', config),
+    ensureDependency: (config) => ipcRenderer.invoke('server:ensure-dependency', config),
+    status: (origin) => ipcRenderer.invoke('server:status', origin),
+    start: (config) => ipcRenderer.invoke('server:start', config),
+    startSaved: (force = false) => ipcRenderer.invoke('server:start-saved', force),
+    stop: () => ipcRenderer.invoke('server:stop'),
+    restart: () => ipcRenderer.invoke('server:restart'),
+    setAutoStart: (enabled) => ipcRenderer.invoke('server:set-auto-start', enabled),
+  },
+
   app: {
     isFocused: () => ipcRenderer.invoke('app:is-focused'),
     onFocusChange: (handler) => {

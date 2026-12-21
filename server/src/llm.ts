@@ -8,8 +8,8 @@
  *      sub2api OpenAI-compatible base. Per-user quotas enforced.
  *
  *   2. Else (sub2api unconfigured, or new tenant without a provisioned
- *      key yet) → legacy single `env.OPENAI_API_KEY` client pointed at
- *      OpenAI directly. No quotas — same behavior as pre-sub2api.
+ *      key yet) → the active server model provider from Admin → Models
+ *      (or the runtime directory snapshot injected into a managed pod).
  *
  * Callers pass `tenant` (= company_id). When `tenant` is null (e.g.
  * platform-wide tasks like the avatar regen of a seeded agent before
@@ -17,7 +17,7 @@
  *
  * Per-tenant client cache: OpenAI client construction is cheap but we
  * call this on every LLM hop. Cache by tenant; invalidate explicitly
- * (e.g. tier change handler) via `invalidateLlmClient(tenant)`.
+ * (e.g. when a user's credential or workspace provider changes) via `invalidateLlmClient(tenant)`.
  *
  * Critical: failures resolving the sub2api key are NEVER fatal — we
  * fall back to the legacy client. A wedged sub2api lookup must not
@@ -43,6 +43,7 @@
 import OpenAI from 'openai'
 import { pool } from './db/pool.js'
 import { env } from './env.js'
+import { runtimeServerModelSettings } from './model-config.js'
 import { isNovitaModel, novitaResponsesShim } from './novita.js'
 import { isOrcaRouterModel, orcarouterResponsesCreate } from './orcarouter.js'
 import { sub2apiConfigured, sub2apiOpenAIBaseURL } from './sub2api.js'
@@ -52,7 +53,7 @@ interface CachedClient {
   /** What we built the client from — used for cheap invalidation. */
   key: string
   /** unix-ms when the cache entry was minted; expire after 5 min so a
-   *  silent tier change / key rotation doesn't strand the cache forever
+   *  silent credential or provider rotation doesn't strand the cache forever
    *  even when the explicit invalidate path is missed. */
   mintedAt: number
 }
@@ -157,8 +158,8 @@ function withProviderRouting(client: OpenAI): OpenAI {
  *  Always returns a working client — never throws on lookup failure. */
 export async function getLlmClient(tenant: string | null): Promise<OpenAI> {
   if (testLlmOverride) return testLlmOverride(tenant)
-  // No tenant context → legacy.
-  if (!tenant || !sub2apiConfigured()) return withProviderRouting(legacyClient())
+  // No tenant context → configured server provider.
+  if (!tenant || !sub2apiConfigured()) return withProviderRouting(await legacyClient())
 
   const cached = cache.get(tenant)
   if (cached && Date.now() - cached.mintedAt < CACHE_TTL_MS) {
@@ -178,7 +179,7 @@ export async function getLlmClient(tenant: string | null): Promise<OpenAI> {
       // Tenant exists but owner hasn't been provisioned in sub2api yet.
       // Cache the legacy fallback briefly so we don't re-query on every
       // hop, but with a short TTL so the next backfill picks up quickly.
-      const c = legacyClient()
+      const c = await legacyClient()
       cache.set(tenant, { client: c, key: 'legacy', mintedAt: Date.now() })
       return withProviderRouting(c)
     }
@@ -192,22 +193,32 @@ export async function getLlmClient(tenant: string | null): Promise<OpenAI> {
     return withProviderRouting(c)
   } catch (e) {
     console.warn(`[llm] tenant ${tenant} client lookup failed; legacy fallback`, e instanceof Error ? e.message : e)
-    return withProviderRouting(legacyClient())
+    return withProviderRouting(await legacyClient())
   }
 }
 
-/** Drop a tenant's cached client. Call from tier-change handlers so the
- *  next LLM hop picks up the swapped key / group. */
+/** Drop a tenant's cached client after credential or provider changes. */
 export function invalidateLlmClient(tenant: string): void {
   cache.delete(tenant)
 }
 
-let _legacy: OpenAI | null = null
-function legacyClient(): OpenAI {
-  if (!_legacy) _legacy = new OpenAI({
-    apiKey: env.OPENAI_API_KEY,
-    maxRetries: SDK_MAX_RETRIES,
-    timeout: SDK_TIMEOUT_MS,
-  })
-  return _legacy
+let _legacy: { client: OpenAI; key: string } | null = null
+async function legacyClient(): Promise<OpenAI> {
+  const settings = await runtimeServerModelSettings()
+  if (!settings.apiKey) {
+    throw new Error('server model provider is not configured; open Admin → Models and add an API key')
+  }
+  const key = `${settings.apiKey}\u0000${settings.baseUrl}`
+  if (!_legacy || _legacy.key !== key) {
+    _legacy = {
+      key,
+      client: new OpenAI({
+        apiKey: settings.apiKey,
+        ...(settings.baseUrl ? { baseURL: settings.baseUrl } : {}),
+        maxRetries: SDK_MAX_RETRIES,
+        timeout: SDK_TIMEOUT_MS,
+      }),
+    }
+  }
+  return _legacy.client
 }

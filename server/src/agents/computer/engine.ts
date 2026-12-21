@@ -1303,9 +1303,9 @@ function spawnCapture(
   })
 }
 
-/** The computer-level small/fast model used by standalone probes. */
+/** The local engine default used by standalone small-model probes. */
 function triageModel(fallback: string): string {
-  return process.env.CUMORA_TRIAGE_MODEL?.trim() || fallback
+  return fallback
 }
 
 function extraArgs(envVar: string): string[] {
@@ -1703,6 +1703,7 @@ function claudeSecureMcpConfig(env: NodeJS.ProcessEnv): string {
         args: [mcpShim],
         env: {
           CUMORA_AGENT_IPC_DIR: env.CUMORA_AGENT_IPC_DIR ?? '',
+          ELECTRON_RUN_AS_NODE: env.ELECTRON_RUN_AS_NODE ?? '1',
         },
       },
     },
@@ -1756,7 +1757,6 @@ function claudeMainModel(env: NodeJS.ProcessEnv, requested?: string | null): str
 
 function claudeFastModelArgs(env: NodeJS.ProcessEnv, requested?: string | null): string[] {
   const model = requested?.trim()
-    || env.CUMORA_TRIAGE_MODEL?.trim()
     || env.ANTHROPIC_DEFAULT_HAIKU_MODEL?.trim()
     || env.ANTHROPIC_SMALL_FAST_MODEL?.trim()
     || (isCustomAnthropicEndpoint(env.ANTHROPIC_BASE_URL) ? claudeMainModel(env) : null)
@@ -2147,7 +2147,7 @@ export function codexSecureConfigOverrides(
     const mcpShim = args.env.CUMORA_AGENT_MCP_SHIM
     const ipcDir = args.env.CUMORA_AGENT_IPC_DIR
     if (!mcpShim || !ipcDir) throw new Error('secure Cumora MCP bridge is not configured')
-    const mcp = `mcp_servers.cumora={command=${tomlString(process.execPath)},args=[${tomlString(mcpShim)}],env={CUMORA_AGENT_IPC_DIR=${tomlString(ipcDir)}},required=true,enabled_tools=["cli"],default_tools_approval_mode="approve"}`
+    const mcp = `mcp_servers.cumora={command=${tomlString(process.execPath)},args=[${tomlString(mcpShim)}],env={CUMORA_AGENT_IPC_DIR=${tomlString(ipcDir)},ELECTRON_RUN_AS_NODE=${tomlString(args.env.ELECTRON_RUN_AS_NODE ?? '1')}},required=true,enabled_tools=["cli"],default_tools_approval_mode="approve"}`
     secureArgs.push('-c', mcp)
   }
   return secureArgs
@@ -4638,17 +4638,17 @@ class CursorAdapter implements EngineAdapter {
       })
     }
     // Cursor has no fixed cheap cerebellum id (its models are account-gated
-    // aliases); unset CUMORA_TRIAGE_MODEL → Cursor's default ('Auto'), honestly
+    // aliases); unset local fast-model configuration → Cursor's default ('Auto'), honestly
     // reported back by the stream's system/init for the ledger.
     const r = await this.ask(args.prompt, { cwd: args.cwd, env: args.env, signal: args.signal, onLog: args.onLog, model: args.model })
     return { text: r.text, error: r.error, usage: r.usage, model: r.model }
   }
 
   async probe(args: EngineProbeArgs): Promise<EngineClassifyResult> {
-    // 'small' → whatever triage runs on (CUMORA_TRIAGE_MODEL, else Cursor's
+    // 'small' → whatever triage runs on (local fast-model configuration, else Cursor's
     // default — the same model as 'big', honestly reported as such); 'big' →
     // Cursor's default. Read-only ask mode either way.
-    const model = args.tier === 'small' ? (process.env.CUMORA_TRIAGE_MODEL || null) : null
+    const model = null
     const r = await this.ask(DOCTOR_PROMPT, { cwd: args.cwd, env: args.env, signal: args.signal, model })
     return { text: r.text, error: r.error, usage: r.usage, model: r.model }
   }
@@ -5048,9 +5048,9 @@ class OpenCodeAdapter implements EngineAdapter {
 
   async probe(args: EngineProbeArgs): Promise<EngineClassifyResult> {
     // OpenCode has no universal cheap model alias: provider/model ids are
-    // operator-specific. The small tier honors CUMORA_TRIAGE_MODEL; otherwise
+    // operator-specific. The small tier honors local fast-model configuration; otherwise
     // both probes use the operator's configured default.
-    const model = args.tier === 'small' ? (process.env.CUMORA_TRIAGE_MODEL?.trim() || null) : null
+    const model = null
     const result = await this.ask(DOCTOR_PROMPT, {
       cwd: args.cwd,
       env: args.env,
@@ -5571,7 +5571,7 @@ class PiAdapter implements EngineAdapter {
 
   async classify(args: EngineClassifyArgs): Promise<EngineClassifyResult> {
     // pi is multi-provider, so there is no single cheap "cerebellum" id to hard-
-    // code (claude→haiku, codex→gpt-5.4-mini). CUMORA_TRIAGE_MODEL picks one
+    // code (claude→haiku, codex→gpt-5.4-mini). local fast-model configuration picks one
     // (`provider/id`); unset → pi's own default model, which keeps triage local
     // (never the cloud) at the cost of not being cheaper than the big brain.
     // The json stream names the model that actually ran, so the ledger prices
@@ -5592,9 +5592,9 @@ class PiAdapter implements EngineAdapter {
   }
 
   async probe(args: EngineProbeArgs): Promise<EngineClassifyResult> {
-    // 'small' → whatever triage runs on (CUMORA_TRIAGE_MODEL, else pi's default —
+    // 'small' → whatever triage runs on (local fast-model configuration, else pi's default —
     // the same model as 'big', honestly reported as such); 'big' → pi's default.
-    const model = args.tier === 'small' ? (process.env.CUMORA_TRIAGE_MODEL || null) : null
+    const model = null
     const r = await this.oneShot(DOCTOR_PROMPT, { cwd: args.cwd, env: args.env, signal: args.signal, model })
     return { text: r.text, error: r.error, usage: r.usage, model: r.model }
   }
@@ -6284,7 +6284,7 @@ class QwenAdapter implements EngineAdapter {
   async probe(args: EngineProbeArgs): Promise<EngineClassifyResult> {
     // Qwen Code is multi-provider (its own OAuth, DashScope, or any OpenAI-
     // compatible base URL), so there is no cheap model id that is right for
-    // every operator. The small tier honours CUMORA_TRIAGE_MODEL — the same
+    // every operator. The small tier honours local fast-model configuration — the same
     // knob triage reads, so doctor cannot report a red small brain for an
     // operator whose triage is configured correctly — and the big tier uses
     // whatever the operator made default.
@@ -6795,7 +6795,7 @@ class AntigravityAdapter implements EngineAdapter {
     const session = this.start({
       home: args.cwd,
       env: args.env,
-      model: args.model ?? process.env.CUMORA_TRIAGE_MODEL ?? null,
+      model: args.model ?? null,
       onLog: args.onLog ?? (() => {}),
     }, 'plan')
     const onAbort = (): void => { void session.stop({ force: true }) }
@@ -6812,7 +6812,7 @@ class AntigravityAdapter implements EngineAdapter {
   }
 
   async probe(args: EngineProbeArgs): Promise<EngineClassifyResult> {
-    const model = args.tier === 'small' ? (process.env.CUMORA_TRIAGE_MODEL ?? null) : null
+    const model = null
     return this.classify({ cwd: args.cwd, prompt: DOCTOR_PROMPT, env: args.env, model, signal: args.signal })
   }
 

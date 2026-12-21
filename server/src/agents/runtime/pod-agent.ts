@@ -21,7 +21,7 @@
  *   CUMORA_AGENT_RUNTIME_URL   server origin + /runtime suffix
  *   CUMORA_AGENT_RUNTIME_TOKEN signed JWT pinning agentId + companyId
  *   CUMORA_AGENT_IDLE_MS       idle timeout (ms); default 10 min
- *   OPENAI_API_KEY             agent's LLM key
+ *   CUMORA_SERVER_MODEL_SETTINGS  runtime snapshot of the active server model directory
  *
  * Exit codes:
  *   0  graceful shutdown (idle, SIGTERM, SIGINT)

@@ -27,10 +27,10 @@ test('a model id cannot carry a shell metacharacter', () => {
 })
 
 test('resolveEngineModel drops an id that must not reach the shell', () => {
-  assert.equal(resolveEngineModel('sonnet & calc.exe', undefined), null)
-  assert.equal(resolveEngineModel('claude-opus-4-7', 'sonnet & calc.exe'), null)
-  assert.equal(resolveEngineFastModel('sonnet & calc.exe', undefined), null)
-  assert.equal(resolveEngineModel('claude-opus-4-7', 'my-provider/some-model'), 'my-provider/some-model')
+  assert.equal(resolveEngineModel('sonnet & calc.exe'), null)
+  assert.equal(resolveEngineModel('sonnet & calc.exe'), null)
+  assert.equal(resolveEngineFastModel('sonnet & calc.exe'), null)
+  assert.equal(resolveEngineModel('my-provider/some-model'), 'my-provider/some-model')
 })
 
 test('a Windows shell spawn quotes the model instead of using shell:true', () => {

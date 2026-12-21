@@ -5,6 +5,7 @@ import type { AttachmentDescriptor } from '../../shared/attachments'
 import type { HostInfo } from '../../shared/host-info'
 import type { AgentRequestStyle } from '../../shared/agentChange'
 import type { CodingPublishAction, CodingSession, CodingStopMode, CodingTimeouts, CodingWorkSummary } from '../../shared/coding'
+import { normalizeServerOrigin, switchServerToken } from '@/lib/server-setup'
 import type {
   BoardCardComment, BoardCardLookup, BoardSnapshot, BoardSummary,
   CalendarDispatch, CalendarEvent, CalendarEventKind, CalendarEventStatus,
@@ -59,6 +60,17 @@ export function getServerOrigin(): string {
   return SERVER_ORIGIN
 }
 
+/** Build-time/default origin without the user's stored Server override. */
+export function getDefaultServerOrigin(): string {
+  const baked = import.meta.env.VITE_CUMORA_API_BASE as string | undefined
+  return baked?.replace(/\/+$/, '') || DEV_API_TARGET || ''
+}
+
+/** True when the Vite dev server already proxies this API origin. */
+export function isDevApiProxyTarget(origin: string): boolean {
+  return import.meta.env.DEV && origin === (DEV_API_TARGET || 'http://localhost:5181')
+}
+
 /** Origin to embed in a local computer pairing command.
  * In Vite dev the browser uses a relative proxy, so SERVER_ORIGIN is empty;
  * the daemon still needs the API target rather than the renderer origin. */
@@ -72,15 +84,21 @@ export function getPairingServerOrigin(): string {
  *  follow up with `location.reload()` so the whole app boots fresh against
  *  the new origin. Pass `null` to drop the override entirely (revert to
  *  build-time default). */
-export function setServerOrigin(origin: string | null): void {
+export async function setServerOrigin(origin: string | null): Promise<void> {
+  const currentToken = getAuthToken()
+  const currentOrigin = SERVER_ORIGIN || getDefaultServerOrigin() || location.origin
+  const targetOrigin = normalizeServerOrigin(origin?.trim() || getDefaultServerOrigin() || location.origin)
+  const targetToken = switchServerToken(currentOrigin, targetOrigin, currentToken)
+
   if (origin == null || origin.trim() === '') {
     localStorage.removeItem(SERVER_URL_KEY)
   } else {
-    localStorage.setItem(SERVER_URL_KEY, origin.trim().replace(/\/+$/, ''))
+    localStorage.setItem(SERVER_URL_KEY, targetOrigin)
   }
-  // Auth token is server-scoped — DELETE here so a reload lands on the sign-in screen
-  // instead of probing /auth/me against the new origin with a stale token.
-  useAuth.getState().clear()
+  // Tokens and workspace state are isolated by Server origin. Restore only
+  // the target Server's token; never carry the previous Server's session over.
+  useAuth.getState().switchServer(targetToken)
+  if (typeof window !== 'undefined') await window.cumora?.computer?.setActiveServer(targetOrigin).catch(() => {})
 }
 
 /** WS origin (ws:// or wss://) derived from the resolved server origin.
@@ -335,6 +353,20 @@ export interface ApiSearchResults {
     snippet: string
     createdAt: string
   }>
+}
+
+export interface ApiModelCombination {
+  id: string
+  name: string
+  models: { agent: string; support: string; compaction: string }
+}
+
+export interface ApiModelDirectory {
+  configured: boolean
+  providerName: string | null
+  models: { agent: string; support: string; compaction: string; image: string; embedding: string }
+  catalogModels: string[]
+  combinations: ApiModelCombination[]
 }
 
 export interface AgentInput {
@@ -632,17 +664,22 @@ export interface ApiAgentWorkspaceFileContent extends ApiAgentWorkspaceFile {
 }
 
 interface MeResponse {
-  user: { id: string; email: string; name: string; emailVerified: boolean; providers: string[] }
-  companies: Array<{ id: string; name: string; slug: string; role: string; tier?: string }>
+  user: { id: string; email: string; name: string; emailVerified: boolean; isAdmin?: boolean; providers: string[] }
+  companies: Array<{ id: string; name: string; slug: string; role: string }>
   activeCompanyId: string | null
   serverCapabilities: ServerCapabilities
 }
 
 export interface ServerCapabilities {
+  /** Self-hosted mode: one Server is the single shared membership/data scope. */
+  singleServerMode?: boolean
+  /** Display name of the current Server when singleServerMode is enabled. */
+  serverName?: string
   /** Whether the server can send outbound invitation / welcome emails.
    *  Driven by EMAIL_DOMAIN being set on the server. The invite modal
    *  hides the "Email this invite" checkbox when false. */
   invitationEmail: boolean
+  managedExecution: boolean
 }
 
 export type ApiInvitationStatus = 'active' | 'revoked' | 'expired' | 'consumed'
@@ -716,6 +753,7 @@ export type ApiInvitationPreviewStatus =
 
 export interface ApiInvitationPreview {
   status: ApiInvitationPreviewStatus
+  singleServerMode?: boolean
   invitation?: {
     role: string
     email: string | null
@@ -914,38 +952,35 @@ async function askAction(messageId: string, action: 'answer' | 'dismiss' | 'appr
 export const api = {
   health: () => http<{ ok: boolean; ts: number }>('/health'),
   me: () => http<{ id: string; name: string; kind: string }>('/me'),
-  /** Full-page redirect into the provider's consent screen. Use
-   *  `window.location.assign(api.authStartUrl('google'))` rather than
-   *  fetch — the browser needs to do the actual navigation so the
-   *  callback can land back on AUTH_DONE_URL with the session token. */
-  authStartUrl: (provider: 'google' | 'github' | 'gitlab', opts?: { inviteToken?: string | null; returnUrl?: string | null }) => {
-    const params = new URLSearchParams()
-    if (opts?.returnUrl) params.set('return', opts.returnUrl)
-    if (opts?.inviteToken) params.set('invite', opts.inviteToken)
-    const qs = params.toString()
-    return `${API}/auth/start/${provider}${qs ? `?${qs}` : ''}`
-  },
-  authLogout: () =>
-    http<{ ok: boolean }>('/auth/logout', { method: 'POST' }),
-  /** Permanently delete the signed-in user's account. Soft-deletes
-   *  the user row + clears PII + invalidates every session + drops
-   *  OAuth linkages. After this call returns 200, the local Bearer
-   *  token is invalid — caller should `useAuth.clear()` immediately. */
-  deleteAccount: () =>
-    http<{ ok: boolean }>('/me/account', { method: 'DELETE' }),
-  /** Native Sign in with Apple — POST the identity_token JWT obtained
-   *  from the iOS-native ASAuthorization flow. Server verifies the JWT
-   *  against Apple's JWKS, find-or-creates the user, and returns a
-   *  fresh session token. */
-  authAppleNative: (input: { identityToken: string; name?: string | null; inviteToken?: string | null }) =>
-    http<{ token: string; user: { id: string; email: string; displayName: string }; companyId: string | null }>('/auth/apple/native', {
+  /** Email + password sign-in / sign-up (self-hosted deployments). */
+  authLogin: (input: { email: string; password: string }) =>
+    http<{ token: string; user: { id: string; email: string; displayName: string; isAdmin: boolean }; companyId: string | null }>('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email: input.email, password: input.password }),
+    }),
+  authRegister: (input: { email: string; password: string; displayName?: string; inviteToken?: string }) =>
+    http<{ token: string; user: { id: string; email: string; displayName: string; isAdmin: boolean }; companyId: string | null }>('/auth/register', {
       method: 'POST',
       body: JSON.stringify({
-        identityToken: input.identityToken,
-        name: input.name ?? null,
+        email: input.email,
+        password: input.password,
+        displayName: input.displayName ?? null,
         inviteToken: input.inviteToken ?? null,
       }),
     }),
+  authChangePassword: (input: { currentPassword: string; newPassword: string }) =>
+    http<{ token: string; user: { id: string; email: string; displayName: string; isAdmin: boolean }; companyId: string | null }>('/auth/password', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  authLogout: () =>
+    http<{ ok: boolean }>('/auth/logout', { method: 'POST' }),
+  /** Permanently delete the signed-in user's account. Soft-deletes
+   *  the user row + clears PII + invalidates every session. After this call
+   *  returns 200, the local Bearer token is invalid — caller should
+   *  `useAuth.clear()` immediately. */
+  deleteAccount: () =>
+    http<{ ok: boolean }>('/me/account', { method: 'DELETE' }),
   authMe: () =>
     http<MeResponse>('/auth/me'),
   /** sub2api-backed quota snapshot for the signed-in user. `configured`
@@ -1074,6 +1109,7 @@ export const api = {
       method: 'POST', body: JSON.stringify({}),
     }),
   getParticipants: () => http<ApiParticipant[]>('/participants'),
+  getModelDirectory: () => http<ApiModelDirectory>('/model-directory'),
 
   // ─── Computers (agent hosts: Cumora Cloud + BYOA) ───
   getComputers: () => http<ApiComputer[]>('/computers'),
@@ -1487,9 +1523,9 @@ export const api = {
     http<ApiConveneSession | null>(`/conversations/${encodeURIComponent(conversationId)}/convene`),
   getConveneTranscript: (sessionId: string) =>
     http<ApiConveneTranscript[]>(`/convene/${encodeURIComponent(sessionId)}/transcript`),
-  /** Browser sign-in providers this deployment has credentials for. Used to
-   *  avoid rendering a button that can only 503. */
-  authProviders: () => http<{ providers: string[] }>('/auth/providers'),
+  /** Which sign-in methods this deployment offers. The password deployment
+   *  always answers `{ providers: [], methods: ['password'] }`. */
+  authProviders: () => http<{ providers: string[]; methods?: string[] }>('/auth/providers'),
   getPreferences: () => http<Record<string, unknown>>('/me/preferences'),
   putPreferences: (prefs: Record<string, unknown>) =>
     http<{ ok: boolean }>('/me/preferences', { method: 'PUT', body: JSON.stringify(prefs) }),

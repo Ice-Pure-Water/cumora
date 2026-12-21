@@ -15,7 +15,7 @@ import { healthPool, pool } from './db/pool.js'
 import { redis } from './redis.js'
 import { startScanner } from './agents/scanner.js'
 import { startScheduler } from './agents/scheduler.js'
-import { startIdleScheduler } from './agents/idle.js'
+import { startByoaAgendaScheduler, startIdleScheduler } from './agents/idle.js'
 import { backfillStarterAgents, backfillHumanGravatars, backfillStarterAvatars, sweepAllHandsPeople } from './onboardCompany.js'
 import { backfillMemoryEmbeddings } from './agents/embeddings.js'
 import { startStaleAgentRunSweeper } from './agents/observability.js'
@@ -34,12 +34,14 @@ import { startCalendarScheduler, stopCalendarScheduler } from './calendar.js'
 import { startPollExpirationSweeper, stopPollExpirationSweeper } from './polls.js'
 import { startAskAgainSweeper, stopAskAgainSweeper } from './askAgain.js'
 import { startLlmRollupRefresher, stopLlmRollupRefresher } from './agents/llm-rollup.js'
-import { startTrialSweepWorker, stopTrialSweepWorker } from './trial-sweep.js'
 import { seedAdmins } from './admin.js'
 import { notifyAlert } from './alerting.js'
 import { startShippingMaintenance } from './shipping-maintenance.js'
 import { startRealtimeOutboxWorker, stopRealtimeOutboxWorker } from './realtime-outbox.js'
 import { startWorkspaceCleanupWorker, stopWorkspaceCleanupWorker } from './workspace-cleanup.js'
+import { initializeModelSettings, serverModelDefaults } from './model-config.js'
+import { initializeSelfHostedServer } from './server-policy.js'
+import { serverListenOptions } from './server-config.js'
 
 const BOOT_BACKFILL_LOCK_KEY = 7_643_178_926_532n
 
@@ -67,6 +69,8 @@ async function runBootBackfill(): Promise<void> {
 
 async function main() {
   const schemaVersion = await verifySchemaWithBootRetry()
+  await initializeSelfHostedServer()
+  await initializeModelSettings()
   console.log(`[boot] schema version ${schemaVersion} is compatible`)
 
   // In local-storage mode the uploads dir backs the /uploads/ static handler
@@ -232,9 +236,11 @@ async function main() {
   // doc redis channels here so two server instances stay convergent.
   bootDocumentBus()
 
-  server.listen(env.PORT, () => {
-    console.log(`[boot] cumora server :${env.PORT} · instance ${env.INSTANCE_ID} · model ${env.OPENAI_MODEL}`)
-  })
+  const onListen = (): void => {
+    const models = serverModelDefaults()
+    console.log(`[boot] cumora server :${env.PORT}${env.HOST ? ` (${env.HOST})` : ''} · instance ${env.INSTANCE_ID} · model ${models.models.agent}`)
+  }
+  server.listen(serverListenOptions(env.HOST, env.PORT), onListen)
 
   // Seed and backfill after listen. They used to run first, so a rollout
   // could not become ready until every replica had scanned the tables.
@@ -290,8 +296,17 @@ async function main() {
   if (process.env.ENABLE_IDLE !== 'false' && env.IDLE_INTERVAL_MS > 0) {
     const handle = startIdleScheduler(env.IDLE_INTERVAL_MS)
     if (handle) {
-      console.log(`[boot] idle scheduler running every ${env.IDLE_INTERVAL_MS}ms (min quiet ${env.IDLE_MIN_QUIET_MIN}min)`)
+      console.log(`[boot] managed idle scheduler running every ${env.IDLE_INTERVAL_MS}ms (min quiet ${env.IDLE_MIN_QUIET_MIN}min)`)
       handle.unref()
+    }
+  }
+
+  // BYOA agenda checks have their own Server clock so local Agents do not need
+  // a daemon-local timer and do not spend Server Model calls on classification.
+  if (process.env.ENABLE_BYOA_AGENDA !== 'false' && env.BYOA_AGENDA_INTERVAL_MS > 0) {
+    const handle = startByoaAgendaScheduler(env.BYOA_AGENDA_INTERVAL_MS)
+    if (handle) {
+      console.log(`[boot] BYOA agenda scheduler running every ${env.BYOA_AGENDA_INTERVAL_MS}ms`)
     }
   }
 
@@ -306,10 +321,6 @@ async function main() {
   // touch object storage on its own). Disabled with EMAIL_GC_INTERVAL_MS=0.
   startEmailGcWorker()
   startDbGcWorker()
-
-  // Mobile Pro-trial expiry — hourly sweep that downgrades lapsed trials
-  // back to free (mirrors sub2api via the same path the admin UI uses).
-  startTrialSweepWorker()
 
   // Calendar dispatcher — once a minute, scan calendar_events for due
   // occurrences and post the scheduled prompt into the target conversation
@@ -423,7 +434,6 @@ async function main() {
     stopPollExpirationSweeper()
     stopAskAgainSweeper()
     stopLlmRollupRefresher()
-    stopTrialSweepWorker()
     for (const socket of wss.clients) {
       try { socket.close(1001, 'server shutting down') } catch { /* ignore */ }
     }

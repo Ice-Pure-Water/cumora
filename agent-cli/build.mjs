@@ -1,7 +1,7 @@
 // Bundle the BYOA daemon and its pure-JS helpers into a standalone Node
 // executable. The output needs nothing installed beyond Node.
 import { build } from 'esbuild'
-import { existsSync, chmodSync, readFileSync } from 'node:fs'
+import { existsSync, chmodSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -39,4 +39,5 @@ await build({
   plugins: [tsExtFix],
 })
 chmodSync(outfile, 0o755)
+writeFileSync(resolve(here, 'dist/package.json'), `${JSON.stringify({ type: 'module' }, null, 2)}\n`)
 console.log('[agent-cli] built dist/cli.js')

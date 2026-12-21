@@ -119,7 +119,6 @@ export function providerProfileEnv(env: NodeJS.ProcessEnv, profile: ProviderProf
   return {
     ...next,
     CUMORA_BYOA_ALLOW_UNSANDBOXED: '0',
-    CUMORA_ENGINE_MODEL: '', CUMORA_TRIAGE_MODEL: '',
     CLAUDE_CODE_OAUTH_TOKEN: '',
     ANTHROPIC_BASE_URL: profile.baseUrl,
     ANTHROPIC_API_KEY: 'apiKey' in profile.auth ? profile.auth.apiKey : '',

@@ -20,7 +20,7 @@
  */
 import { json, type NextFunction, type Request, type Response, Router } from 'express'
 import { publicBodyParserError } from '../../body-parser-errors.js'
-import { AGENDA_CLASSIFIER_ERROR, claimStallNudge, classifyAgendaActionable, gatherAgentAgenda, renderAgendaBrief } from '../agenda.js'
+import { buildAgendaClassifierRequest, claimStallNudge, gatherAgentAgenda, renderAgendaBrief } from '../agenda.js'
 import { runCli } from '../cli.js'
 import { buildTriageRequest, gatherClaimsByConvo } from '../inbox-triage.js'
 import {
@@ -334,57 +334,62 @@ runtimeRouter.get('/inbox-triage/payload', withAgent(async (c, _req, res) => {
   res.json(buildTriageRequest({ agentId: c.sub, persona, inbox, context, claimsByConvo, humanActiveInCompany }))
 }))
 
-// BOARD-AWARENESS for BYOA: the daemon has no DB, so the server gathers this
-// agent's actionable AGENDA — Kanban cards assigned to / @-mentioning them in
-// non-done columns + due calendar events — and runs the SAME cheap cerebellum
-// classifier the cloud idle scheduler (idle.ts) uses, returning a focused brief
-// when there is real work. This is what makes a BYOA agent PROACTIVELY pick up
-// assigned board tasks instead of only reacting to a chat push. The classifier
-// runs on the cloud support model (Cumora-subsidized), so it does NOT spend the
-// operator's quota; the operator's brain is spent only on the actual work. The
-// daemon gates calls behind a "quiet for N minutes" window (its anti-loop), so
-// this isn't hit every poll. Empty / non-actionable → { actionable: false }.
+// BYOA agenda transport: the server owns authoritative task data and shared
+// stall claims, while the paired Computer owns the classifier inference. This
+// endpoint only prepares a bounded prompt; it never calls a Server model.
 runtimeRouter.get('/agenda', withAgent(async (c, _req, res) => {
-  if (!c.companyId) { res.json({ actionable: false }); return }
+  if (!c.companyId) { res.json({ actionable: false, reason: 'company missing' }); return }
   const agenda = await gatherAgentAgenda(c.sub, c.companyId)
   if (agenda.cards.length === 0 && agenda.events.length === 0 && agenda.stalls.length === 0) {
-    res.json({ actionable: false, cards: 0, events: 0, stalls: 0 })
+    res.json({ actionable: false, reason: 'empty agenda' })
     return
   }
   const persona = await getPersona(c.sub)
-  if (!persona) { res.json({ actionable: false }); return }
-  const verdict = await classifyAgendaActionable({ persona, companyId: c.companyId, agenda, agentId: c.sub })
-  if (!verdict.actionable) {
-    res.json({ actionable: false, cards: agenda.cards.length, events: agenda.events.length, stalls: agenda.stalls.length, reason: verdict.reason })
+  if (!persona) { res.json({ actionable: false, reason: 'agent missing' }); return }
+  const request = buildAgendaClassifierRequest({ persona, agenda })
+  res.json({
+    actionable: true,
+    instructions: request.instructions,
+    input: request.input,
+    counts: { cards: agenda.cards.length, events: agenda.events.length, stalls: agenda.stalls.length },
+  })
+}))
+
+// Finalize a local agenda verdict against fresh Server state. The client sends
+// only the structured decision; task rows, stall identities, and cross-agent
+// claims are reloaded and authorized here so local inference cannot forge a
+// task or claim a conversation outside this Agent's current agenda.
+runtimeRouter.post('/agenda/decision', withAgent(async (c, req, res) => {
+  const body = req.body as { actionable?: unknown; focus?: unknown; reason?: unknown } | undefined
+  if ((body !== undefined && !isPlainRecord(body))
+    || typeof body?.actionable !== 'boolean'
+    || (body.focus !== undefined && typeof body.focus !== 'string')
+    || (body.reason !== undefined && typeof body.reason !== 'string')) {
+    res.status(400).json({ error: 'invalid agenda decision' }); return
+  }
+  if (!body.actionable) { res.json({ actionable: false }); return }
+  if (!c.companyId) { res.status(403).json({ error: 'companyId claim required' }); return }
+  const focus = String(body.focus ?? '').trim().slice(0, 240)
+  if (!focus) { res.status(400).json({ error: 'actionable agenda requires focus' }); return }
+  const agenda = await gatherAgentAgenda(c.sub, c.companyId)
+  if (agenda.cards.length === 0 && agenda.events.length === 0 && agenda.stalls.length === 0) {
+    res.json({ actionable: false, reason: 'agenda changed before decision' })
     return
   }
-  // The cerebellum said yes. Now CLAIM each stall so exactly ONE agent nudges it
-  // (and never twice for the same stall state) — keep only the stalls this agent
-  // won; others are being handled by whoever claimed first. Cards/events are
-  // per-agent (no race), so they pass through untouched.
-  //
-  // Pass source='fallback' when the verdict came from the deterministic
-  // fallback (classifier 503) so the NX TTL is short (5min vs 45min) — a "no"
-  // from the chosen agent shouldn't permanently lock out other members.
-  const nudgeSource = verdict.reason.startsWith(AGENDA_CLASSIFIER_ERROR) ? 'fallback' : 'classified'
   const wonStalls = []
-  for (const s of agenda.stalls) {
-    if (await claimStallNudge(s.conversationId, { source: nudgeSource })) wonStalls.push(s)
+  for (const stall of agenda.stalls) {
+    if (await claimStallNudge(stall.conversationId, { source: 'classified' })) wonStalls.push(stall)
   }
   const finalAgenda = { cards: agenda.cards, events: agenda.events, stalls: wonStalls }
-  // If stalls were the ONLY reason and another agent already claimed them all,
-  // there's nothing left for THIS agent to do — don't wake its big brain.
   if (finalAgenda.cards.length === 0 && finalAgenda.events.length === 0 && finalAgenda.stalls.length === 0) {
-    res.json({ actionable: false, cards: 0, events: 0, stalls: 0, reason: 'stall already claimed by another agent' })
+    res.json({ actionable: false, reason: 'stall already claimed by another agent' })
     return
   }
   res.json({
     actionable: true,
-    focus: verdict.focus,
-    brief: renderAgendaBrief(finalAgenda, verdict.focus),
-    cards: finalAgenda.cards.length,
-    events: finalAgenda.events.length,
-    stalls: finalAgenda.stalls.length,
+    focus,
+    brief: renderAgendaBrief(finalAgenda, focus),
+    counts: { cards: finalAgenda.cards.length, events: finalAgenda.events.length, stalls: finalAgenda.stalls.length },
   })
 }))
 
@@ -557,9 +562,11 @@ runtimeRouter.post('/triage', withAgent(async (c, req, res) => {
     reason?: string | null
     usage?: import('./client.js').RuntimeTokenUsage | null
     daemonVersion?: string
+    purpose?: 'inbox-triage' | 'agenda'
   } | undefined
   if ((body !== undefined && !isPlainRecord(body))
     || (body?.source !== undefined && typeof body.source !== 'string')
+    || (body?.purpose !== undefined && body.purpose !== 'inbox-triage' && body.purpose !== 'agenda')
     || (body?.model !== undefined && body.model !== null && typeof body.model !== 'string')
     || (body?.actionable !== undefined && typeof body.actionable !== 'boolean')
     || (body?.reason !== undefined && body.reason !== null && typeof body.reason !== 'string')
@@ -585,7 +592,7 @@ runtimeRouter.post('/triage', withAgent(async (c, req, res) => {
   if (body?.usage) {
     const { recordLlmCall } = await import('../llm-ledger.js')
     void recordLlmCall({
-      purpose: 'inbox-triage',
+      purpose: body?.purpose ?? 'inbox-triage',
       companyId: c.companyId,
       agentId: c.sub,
       source,

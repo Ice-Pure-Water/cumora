@@ -76,6 +76,24 @@ type WakeOptions = Pick<AgentTurnOptions, 'idleReason' | 'backgroundBrief' | 'po
 }
 type WakeFailureClass = 'ensure_pod' | 'host_resolution'
 
+/** Resolve the configured runtime once for routing decisions. Kept exported
+ *  for deterministic placement tests; it does not change the persistent wake
+ *  queue or any Agent settings. */
+export type WakePlacementDecision =
+  | { action: 'dispatch'; kind: ResolvedAgentHost['kind'] | null }
+  | { action: 'defer'; code: 'host_lookup_failed' | 'invalid_assignment' }
+  | { action: 'ignore'; code: 'missing_agent' }
+
+export function wakePlacementDecision(
+  result: Awaited<ReturnType<typeof resolveAgentHost>>,
+): WakePlacementDecision {
+  if (result.status === 'missing') return { action: 'ignore', code: 'missing_agent' }
+  if (result.status === 'error') {
+    return { action: 'defer', code: result.code === 'lookup_failed' ? 'host_lookup_failed' : 'invalid_assignment' }
+  }
+  return { action: 'dispatch', kind: result.kind }
+}
+
 interface WakeRetryJob {
   id: string
   agentId: string
@@ -495,17 +513,18 @@ async function wakeOne(
   }
 
   let host: ResolvedAgentHost | null = null
-  if (options.placementTriage) {
-    host = await resolveHostForWake()
-    if (!host) return false
-    // BYOA daemons triage locally. Managed Agents are gated before a live-pod
-    // wake or a new Pod; the flag is serialized into retries so recovery cannot
-    // bypass the same placement + triage contract.
-    if (!isByoaKind(host.kind) && reason === 'message.new' && !options.triageNote) {
-      const verdict = await triageWakeRecipient(agentId, options.triageTarget ?? null)
-      if (!verdict) return false
-      options = { ...options, ...verdict }
-    }
+  const durableWithoutDelivery = reason === 'message.new'
+  host = await resolveHostForWake()
+  if (!host) return false
+  if (!isByoaKind(host.kind) && !host.managedExecutionEnabled) {
+    console.log(`[scheduler] ${agentId} managed execution is disabled by Server policy; ${
+      durableWithoutDelivery ? 'wake remains in the Server inbox' : `${reason} wake deferred`}`)
+    return durableWithoutDelivery
+  }
+  if (options.placementTriage && !isByoaKind(host.kind) && reason === 'message.new' && !options.triageNote) {
+    const verdict = await triageWakeRecipient(agentId, options.triageTarget ?? null)
+    if (!verdict) return false
+    options = { ...options, ...verdict }
   }
 
   const wakePayload = {
@@ -578,26 +597,9 @@ async function wakeOne(
 
   if (delivered > 0) return true
 
-  if (!host) {
-    host = await resolveHostForWake()
-    if (!host) return false
-  }
-
-  // Is there anything left to catch up ON? `message.new` is backed by the
-  // message row, so a runtime that was offline finds it on its next drain and
-  // an undelivered wake still comes true. Every other reason carries its whole
-  // content in the payload — an idle nudge, the scanner's brief, a manual poke
-  // — and that payload is gone the moment nobody is subscribed. The managed-pod
-  // path below already draws this line (it replays a synthetic wake until the
-  // pod attaches, and returns false if it never does); these two early returns
-  // are the same wake taking a different exit, and they were reporting success
-  // for a brief that reached no one.
-  //
-  // The scanner is the caller that notices: on `false` it declines to spend the
-  // activity fingerprint, so the next pass re-evaluates once the daemon is back.
-  // On `true` it records "background scan wake queued", claims the fingerprint,
-  // and that scan is never offered again.
-  const durableWithoutDelivery = reason === 'message.new'
+  // Server owns the durable wake record for both execution choices. For a
+  // paired local Computer, offline delivery defers this wake instead of
+  // falling through to a managed server runtime.
 
   // BYOA agents run on a user-paired Computer (the `cumora agent computer`
   // daemon), never a server-managed pod. If delivered === 0 the daemon
@@ -610,21 +612,9 @@ async function wakeOne(
     return durableWithoutDelivery
   }
 
-  // Free tier is BYOA-only: it must NEVER spin a managed Cumora Cloud pod. A free
-  // agent only runs when its own paired daemon is connected (delivered>0, handled
-  // above) or reconnects (isByoaKind, handled above). Reaching here for a free
-  // company means the agent is unassigned/managed with no live daemon — defer, do
-  // NOT ensurePod. Previously this was ungated ("grandfathered free on cloud"),
-  // which silently ran thousands of free agents on managed cloud — a real cost
-  // leak; the polluted legacy data (cloud computers + managed engines) was cleaned
-  // up separately. The wake stays durable in the inbox for whenever they pair.
-  if (host.tier === 'free') {
-    console.log(`[scheduler] ${agentId} is free-tier (BYOA-only); no managed pod — ${
-      durableWithoutDelivery ? 'wake deferred until paired' : `${reason} wake not delivered`}`)
-    return durableWithoutDelivery
-  }
-
-  // Paid (pro/max) managed agent — spin up a Pod. The Pod will catch up on first
+  // Server execution has already passed the managed placement policy at the
+  // orchestrator boundary. The configured Server may host this Bot whether or
+  // not a local Computer is paired.
   // connect via its initial drain(); we don't need to deliver the
   // event explicitly afterwards because the inbox IS the source of
   // truth.

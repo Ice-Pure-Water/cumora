@@ -8,6 +8,7 @@ import { test, after, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   renderAgendaBrief,
+  buildAgendaClassifierRequest,
   classifyAgendaActionable,
   parseAgendaVerdict,
   AGENDA_CLASSIFIER_ERROR,
@@ -15,12 +16,27 @@ import {
   type AgentAgenda,
 } from '../agents/agenda.js'
 import { __setLlmClientOverrideForTesting } from '../llm.js'
+import { __setModelDirectoryForTesting } from '../model-config.js'
 import { pool } from '../db/pool.js'
 
 const { DONE_COLUMN_PATTERNS, renderAgendaForClassifier } = __test
 
 afterEach(() => {
   __setLlmClientOverrideForTesting(null)
+})
+
+__setModelDirectoryForTesting({
+  activeProviderId: 'test-provider',
+  providers: [{
+    id: 'test-provider',
+    providerType: 'openai-compatible',
+    providerName: 'Test provider',
+    baseUrl: 'https://provider.test/v1',
+    models: { agent: 'gpt-big', support: 'gpt-small', compaction: 'gpt-small', image: 'gpt-image', embedding: 'gpt-embed' },
+    apiKeyCiphertext: null,
+    catalogModels: [],
+    combinations: [],
+  }],
 })
 
 after(async () => {
@@ -250,6 +266,14 @@ test('renderAgendaForClassifier sorts cards and stalls by id, not recency', () =
   })
   assert.ok(out.indexOf('c-a') < out.indexOf('c-z'), 'cards sorted by id')
   assert.ok(out.indexOf('direct-a') < out.indexOf('direct-z'), 'stalls sorted by conversationId')
+})
+
+test('buildAgendaClassifierRequest is a pure prompt builder for local and managed classifiers', () => {
+  const request = buildAgendaClassifierRequest({ persona: STUB_PERSONA, agenda: SINGLE_CARD_AGENDA })
+  assert.match(request.instructions, /Reply ONLY as strict JSON/)
+  assert.match(request.input, /Agent: Atlas, Operator/)
+  assert.match(request.input, /Ship migration/)
+  assert.match(request.input, /\[assigned\]/)
 })
 
 test('renderAgendaBrief opens with the action override + includes ids', () => {

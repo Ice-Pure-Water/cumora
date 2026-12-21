@@ -1,5 +1,5 @@
 import type { ContextRow, InboxRow, PersonaRow, WorklogEntry } from './runtime/client.js'
-import { env } from '../env.js'
+import { supportModel } from './model-policy.js'
 import { getTrackedLlmClient } from './llm-ledger.js'
 import { inprocClient } from './runtime/inproc-client.js'
 import { buildTriageRequest, parseTriage, finalizeTriage, isRateLimited, type InboxTriageVerdict, type ClaimsByConvo } from './triage-core.js'
@@ -64,8 +64,9 @@ export async function classifyInboxTriage(args: {
   })
 
   try {
+    const triageModel = supportModel(args.persona.model, args.persona.fastModel)
     const r = await client.responses.create({
-      model: env.OPENAI_MODEL_SUPPORT,
+      model: triageModel,
       instructions: req.instructions,
       input: req.input,
       text: { format: { type: 'json_object' } },
@@ -88,7 +89,7 @@ export async function classifyInboxTriage(args: {
         agentId: args.agentId,
         companyId: args.companyId,
         source: 'cloud',
-        model: env.OPENAI_MODEL_SUPPORT,
+        model: triageModel,
         actionable: verdict.actionable,
         reason: verdict.reason,
         usage: usageFromOpenAI(r.usage),
@@ -133,6 +134,8 @@ export async function classifyInboxTriage(args: {
 export async function gateSyntheticWake(args: {
   companyId: string | null
   personaName: string
+  personaModel?: string | null
+  personaFastModel?: string | null
   kind: 'idle' | 'background_scan' | 'poll.updated'
   brief: string
   /** Caller-assembled signals: recent memory digest + recent thread context —
@@ -167,7 +170,7 @@ export async function gateSyntheticWake(args: {
       extras: { kind: args.kind, persona: args.personaName },
     })
     const r = await client.responses.create({
-      model: env.OPENAI_MODEL_SUPPORT,
+      model: supportModel(args.personaModel, args.personaFastModel),
       instructions,
       input,
       text: { format: { type: 'json_object' } },

@@ -28,7 +28,6 @@ const tempDirs: string[] = []
 afterEach(async () => {
   delete process.env.CUMORA_QWEN_ARGS
   delete process.env.CUMORA_TRIAGE_ARGS
-  delete process.env.CUMORA_TRIAGE_MODEL
   process.env.PATH = ORIGINAL_PATH
   await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })))
 })
@@ -247,16 +246,13 @@ test('triage runs safe-mode and plan mode on the cheap model', { skip: IS_WIN },
   assert.equal(call.argv[call.argv.indexOf('--model') + 1], 'qwen3-coder-flash')
 })
 
-test('CUMORA_TRIAGE_MODEL is what triage AND the small probe run on', { skip: IS_WIN }, async () => {
-  // If they diverged, doctor would report a red small brain for an operator
-  // whose triage is configured correctly.
-  process.env.CUMORA_TRIAGE_MODEL = 'qwen3-coder-30b'
+test('Qwen triage and the small probe follow the local engine default', { skip: IS_WIN }, async () => {
   const f = await fixture()
   await getAdapter('qwen').classify({ cwd: f.home, prompt: 'x', env: f.env, ...noop })
   await getAdapter('qwen').probe({ tier: 'small', cwd: f.home, env: f.env, signal: noop.signal })
   const calls = await fakeLog(f)
   assert.equal(calls.length, 2)
-  for (const c of calls) assert.equal(c.argv[c.argv.indexOf('--model') + 1], 'qwen3-coder-30b')
+  for (const c of calls) assert.equal(c.argv[c.argv.indexOf('--model') + 1], 'qwen3-coder-flash')
 })
 
 test('the big probe leaves the model to the operator', { skip: IS_WIN }, async () => {
