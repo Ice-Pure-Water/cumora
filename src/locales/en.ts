@@ -910,6 +910,8 @@ export const en = {
   'agent.whoCanAskEveryone': 'Everyone',
   'agent.whoCanAskAdmins': 'Admins',
   'agent.whoCanAskOwner': 'Owner only',
+  'agent.maxConcurrentSegmentsLabel': 'Max concurrent tasks',
+  'agent.maxConcurrentSegmentsHint': 'Maximum active Task Segments this Bot may run at once (1-16).',
   'agent.modelLabel': 'Model',
   'agent.providerLabel': 'Provider',
   'agent.providerHint': 'Uses a profile configured on this computer. Changing providers starts a separate model session.',

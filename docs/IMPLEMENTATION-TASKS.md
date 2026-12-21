@@ -78,7 +78,7 @@
 - [~] P6.3 Bot-owned 能力标签 `participants.skills` 已落库并由 Agent Editor/Profile 展示；与工作区技能文件分离，workspace/inherited skill 来源仍需统一。
 - [ ] P6.4 增加 tool health、credential status 和 repair flow。
 - [~] P6.5 `participants.who_can_ask`（everyone/admins/owner）已落库和展示，尚未接入 @ 路由鉴权执行。
-- [ ] P6.6 增加 Bot concurrency policy、quiet policy 和 task inbox。
+- [~] P6.6 增加 Bot concurrency policy、quiet policy 和 task inbox：`participants.max_concurrent_segments` 已落库并被本机/Server Claim 采纳，新增 `GET /agents/:id/tasks` task inbox；quiet policy 仍待接入。
 - [~] P6.7 Bot Settings 已具备身份/模型偏好/工具/能力标签/Who can ask；MCP、Connectors、Notifications 分组仍需接入。
 
 验收：Bot 的配置、记忆、Tools 和 Skills 完全由 Server 保存，跨 Resource 复用。

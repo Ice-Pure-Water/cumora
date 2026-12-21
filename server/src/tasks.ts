@@ -27,12 +27,18 @@ async function claimServerSegment(): Promise<{
     }>(
       `SELECT s.id, s.task_id, s.company_id, s.bot_id, s.engine, s.model
          FROM task_segments s
+         JOIN participants p ON p.id = s.bot_id AND p.company_id = s.company_id
         WHERE s.status = 'queued'
           AND s.kind = 'agent'
           AND s.resource_id = 'server:managed'
+          AND (
+            SELECT COUNT(*) FROM task_segments active
+             WHERE active.bot_id = s.bot_id AND active.company_id = s.company_id
+               AND active.status IN ('claimed','running')
+          ) < p.max_concurrent_segments
         ORDER BY s.created_at
         LIMIT 1
-        FOR UPDATE SKIP LOCKED`,
+        FOR UPDATE SKIP LOCKED OF s`,
     )
     const segment = rows[0]
     if (!segment) {

@@ -271,6 +271,7 @@ export interface ApiParticipant {
   nativeFastMode?: boolean
   skills?: string[]
   whoCanAsk?: string
+  maxConcurrentSegments?: number
 }
 
 /** A Computer (agent host) as returned by GET /api/computers. */
@@ -375,6 +376,8 @@ export interface AgentInput {
   skills?: string[]
   /** Who may @-ask and start Tasks with this Bot: 'everyone' | 'admins' | 'owner'. */
   whoCanAsk?: string
+  /** Maximum active Task Segments this Bot may run concurrently. */
+  maxConcurrentSegments?: number
   tools?: string[]
 }
 

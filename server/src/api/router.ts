@@ -2713,6 +2713,7 @@ api.get('/participants', async (req, res) => {
     computerId: string | null; engine: string | null; fastModel: string | null; providerProfile: string | null; nativeFastMode: boolean
     engineInherit: boolean | null
     skills: string[] | null; whoCanAsk: { mode?: string; allow?: string[] } | null
+    maxConcurrentSegments: number | null
   }>(
     `SELECT p.id, p.kind, p.name, p.role, p.initial,
             p.avatar_bg AS "avatarBg", p.avatar_url AS "avatarUrl",
@@ -2722,6 +2723,7 @@ api.get('/participants', async (req, res) => {
             p.engine_inherit AS "engineInherit",
             COALESCE(p.skills, '[]'::jsonb) AS skills,
             COALESCE(p.who_can_ask, '{"mode":"everyone"}'::jsonb) AS "whoCanAsk",
+            p.max_concurrent_segments AS "maxConcurrentSegments",
             -- Email resolution differs by kind:
             --  - agents carry their own minted address on participants.email
             --  - humans don't have one there; surface their real auth email
@@ -3161,6 +3163,7 @@ interface AgentBody {
   tools?: unknown
   skills?: unknown
   whoCanAsk?: unknown
+  maxConcurrentSegments?: unknown
 }
 function readAgentBody(b: AgentBody): {
   id?: string; name?: string; role?: string
@@ -3178,6 +3181,7 @@ function readAgentBody(b: AgentBody): {
   tools?: string[] | null
   skills?: string[] | null
   whoCanAsk?: string | null
+  maxConcurrentSegments?: number | null
 } {
   const out: Record<string, unknown> = {}
   if (b.nativeFastMode !== undefined) {
@@ -3212,6 +3216,7 @@ function readAgentBody(b: AgentBody): {
   if (Array.isArray(b.tools))             out.tools = b.tools.map((x) => String(x))
   if (Array.isArray(b.skills))            out.skills = b.skills.map((x) => String(x).trim()).filter(Boolean).slice(0, 50)
   if (typeof b.whoCanAsk === 'string' && ['everyone', 'admins', 'owner'].includes(b.whoCanAsk)) out.whoCanAsk = b.whoCanAsk
+  if (typeof b.maxConcurrentSegments === 'number' && Number.isInteger(b.maxConcurrentSegments) && b.maxConcurrentSegments >= 1 && b.maxConcurrentSegments <= 16) out.maxConcurrentSegments = b.maxConcurrentSegments
   return out as ReturnType<typeof readAgentBody>
 }
 
@@ -3265,6 +3270,7 @@ api.post('/agents', async (req, res) => {
       tools: data.tools ?? undefined,
       skills: data.skills ?? undefined,
       whoCanAsk: data.whoCanAsk ?? undefined,
+      maxConcurrentSegments: data.maxConcurrentSegments ?? undefined,
       computerId,
       engine,
       inherit,
@@ -3391,6 +3397,7 @@ api.put('/agents/:id', async (req, res) => {
   if (data.tools !== undefined)        push('tools', JSON.stringify(data.tools))
   if (data.skills !== undefined)       push('skills', JSON.stringify(data.skills))
   if (data.whoCanAsk !== undefined)    push('who_can_ask', JSON.stringify({ mode: data.whoCanAsk ?? 'everyone' }))
+  if (data.maxConcurrentSegments !== undefined) push('max_concurrent_segments', data.maxConcurrentSegments)
   if (sets.length === 0) { res.status(400).json({ error: 'nothing to update' }); return }
   params.push(id, tenant)
   await pool.query(
@@ -3400,6 +3407,41 @@ api.put('/agents/:id', async (req, res) => {
   const { invalidatePersonaCache } = await import('../agents/personas.js')
   invalidatePersonaCache(id)
   res.json({ ok: true })
+})
+
+/** A Bot's own task inbox: Tasks assigned to this Bot across conversations and
+ *  requesters, newest first. */
+api.get('/agents/:id/tasks', async (req, res) => {
+  const { companyId: tenant } = await requireCompany(req)
+  const id = req.params.id
+  const { rowCount } = await pool.query(
+    `SELECT 1 FROM participants WHERE id = $1 AND company_id = $2 AND kind = 'agent'`,
+    [id, tenant],
+  )
+  if (!rowCount) { res.status(404).json({ error: 'not found' }); return }
+  const { rows } = await pool.query(
+    `SELECT t.id, t.conversation_id AS "conversationId", t.source_message_id AS "sourceMessageId",
+            t.project_id AS "projectId", t.primary_bot_id AS "primaryBotId",
+            t.requester_user_id AS "requesterUserId", t.requester_client_id AS "requesterClientId",
+            t.status, t.result, t.error, t.created_at AS "createdAt",
+            t.started_at AS "startedAt", t.finished_at AS "finishedAt",
+            COALESCE((
+              SELECT jsonb_agg(jsonb_build_object(
+                'id', s.id, 'taskId', s.task_id, 'botId', s.bot_id, 'resourceId', s.resource_id,
+                'engine', s.engine, 'model', s.model, 'status', s.status, 'attempt', s.attempt,
+                'result', s.result, 'error', s.error, 'createdAt', s.created_at,
+                'startedAt', s.started_at, 'finishedAt', s.finished_at
+              ) ORDER BY s.created_at)
+                FROM task_segments s WHERE s.task_id = t.id AND s.bot_id = $1
+            ), '[]'::jsonb) AS segments
+       FROM tasks t
+      WHERE t.company_id = $2
+        AND EXISTS (SELECT 1 FROM task_segments s WHERE s.task_id = t.id AND s.bot_id = $1)
+      ORDER BY t.created_at DESC
+      LIMIT 50`,
+    [id, tenant],
+  )
+  res.json({ tasks: rows })
 })
 
 /**

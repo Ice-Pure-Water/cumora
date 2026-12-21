@@ -72,6 +72,7 @@ function fromApi(p: ApiParticipant): Participant {
     nativeFastMode: p.nativeFastMode ?? false,
     skills: p.skills ?? undefined,
     whoCanAsk: p.whoCanAsk ?? 'everyone',
+    maxConcurrentSegments: p.maxConcurrentSegments ?? 4,
     email: p.email ?? null,
     departedAt: p.departedAt ?? null,
     computerId: p.computerId ?? null,

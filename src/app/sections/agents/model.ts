@@ -110,6 +110,8 @@ export interface AgentForm {
   skills: string
   /** Who may @-ask this Bot: 'everyone' | 'admins' | 'owner'. */
   whoCanAsk: string
+  /** Maximum active Task Segments this Bot may run concurrently. */
+  maxConcurrentSegments: string
   avatarBg: string
   avatarUrl: string | null
   model: string
@@ -154,6 +156,7 @@ export function isFormDirty(
     || (form.tools ?? (agent.tools?.length ? agent.tools : ['bash']).join(', ')) !== (agent.tools?.length ? agent.tools : ['bash']).join(', ')
     || (form.skills ?? (agent.skills ?? []).join(', ')) !== (agent.skills ?? []).join(', ')
     || (form.whoCanAsk ?? 'everyone') !== (agent.whoCanAsk ?? 'everyone')
+    || (form.maxConcurrentSegments ?? '4') !== String(agent.maxConcurrentSegments ?? 4)
     || form.avatarBg !== agent.avatarBg
     || form.avatarUrl !== (agent.avatarUrl ?? null)
     || form.computerId !== savedComputer
@@ -207,6 +210,8 @@ export function savePlan(
   const skillsText = form.skills ?? (agent?.skills ?? []).join(', ')
   const skills = [...new Set(skillsText.split(/[\n,]/).map((skill) => skill.trim()).filter(Boolean))]
   const whoCanAsk = form.whoCanAsk?.trim() || 'everyone'
+  const parsedMaxSegments = Number.parseInt(form.maxConcurrentSegments ?? '', 10)
+  const maxConcurrentSegments = Number.isInteger(parsedMaxSegments) && parsedMaxSegments >= 1 && parsedMaxSegments <= 16 ? parsedMaxSegments : 4
   const payload: AgentInput = {
     name: form.name,
     role: form.role,
@@ -215,6 +220,7 @@ export function savePlan(
     tools: tools.length > 0 ? tools : ['bash'],
     skills,
     whoCanAsk,
+    maxConcurrentSegments,
     avatarBg: form.avatarBg,
     model,
     fastModel,

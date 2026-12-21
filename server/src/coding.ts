@@ -2825,7 +2825,7 @@ export function registerCodingRoutes(api: Router, auth: {
               SELECT COUNT(*) FROM task_segments active
                WHERE active.bot_id = s.bot_id AND active.company_id = s.company_id
                  AND active.status IN ('claimed','running')
-            ) < 4
+            ) < p.max_concurrent_segments
           ORDER BY (s.resource_id = $2) DESC, s.created_at
           LIMIT 1 FOR UPDATE SKIP LOCKED`,
         [companyId, resourceId, rawEngines],

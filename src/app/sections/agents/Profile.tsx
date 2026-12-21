@@ -170,6 +170,9 @@ function ProfileOverview({ p, admin, actions }: { p: Participant; admin: boolean
             <Row label={t('agent.whoCanAskLabel')}>
               {t(p.whoCanAsk === 'admins' ? 'agent.whoCanAskAdmins' : p.whoCanAsk === 'owner' ? 'agent.whoCanAskOwner' : 'agent.whoCanAskEveryone')}
             </Row>
+            <Row label={t('agent.maxConcurrentSegmentsLabel')}>
+              <span className="nx-mono">{p.maxConcurrentSegments ?? 4}</span>
+            </Row>
           </div>
         </Block>
       )}

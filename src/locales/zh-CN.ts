@@ -487,6 +487,8 @@ export const zhCN: Record<keyof typeof en, string> = {
   'agent.whoCanAskEveryone': '所有人',
   'agent.whoCanAskAdmins': '管理员',
   'agent.whoCanAskOwner': '仅所有者',
+  'agent.maxConcurrentSegmentsLabel': '最大并发任务',
+  'agent.maxConcurrentSegmentsHint': '同一 Bot 同时可运行的活跃任务段上限（1-16）。',
   'agent.modelLabel': '模型',
   'agent.providerLabel': '模型服务商',
   'agent.providerHint': '使用此电脑上配置的服务商。切换后使用独立的模型会话。',

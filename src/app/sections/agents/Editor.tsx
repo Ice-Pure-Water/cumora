@@ -110,6 +110,7 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
   const [tools, setTools] = useState(agent?.tools?.join(', ') || 'bash')
   const [skills, setSkills] = useState(agent?.skills?.join(', ') || '')
   const [whoCanAsk, setWhoCanAsk] = useState(agent?.whoCanAsk ?? 'everyone')
+  const [maxConcurrentSegments, setMaxConcurrentSegments] = useState(String(agent?.maxConcurrentSegments ?? 4))
   const [avatarBg, setAvatarBg] = useState(agent?.avatarBg ?? PALETTE[0])
   const [avatarUrl, setAvatarUrl] = useState<string | null>(agent?.avatarUrl ?? null)
   const [providerProfile, setProviderProfile] = useState(agent?.providerProfile ?? '')
@@ -200,10 +201,10 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
           : null
 
   const dirty = useMemo(() => isFormDirty(agent, {
-    name, role, systemPrompt, bio, tools, skills, whoCanAsk, avatarBg, avatarUrl, model, fastModel, providerProfile, engineChoice, computerId,
+    name, role, systemPrompt, bio, tools, skills, whoCanAsk, maxConcurrentSegments, avatarBg, avatarUrl, model, fastModel, providerProfile, engineChoice, computerId,
     nativeFastMode,
   }, computersById, defaultComputerId), [
-    agent, name, role, systemPrompt, bio, tools, skills, whoCanAsk, avatarBg, avatarUrl, model, fastModel, providerProfile, engineChoice, computerId,
+    agent, name, role, systemPrompt, bio, tools, skills, whoCanAsk, maxConcurrentSegments, avatarBg, avatarUrl, model, fastModel, providerProfile, engineChoice, computerId,
     nativeFastMode, computersById, defaultComputerId,
   ])
 
@@ -298,7 +299,7 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
     setBusy(true)
     try {
       const plan = savePlan(agent, {
-        name, role, systemPrompt, bio, tools, skills, whoCanAsk, avatarBg, avatarUrl, model, fastModel, providerProfile, engineChoice, computerId,
+        name, role, systemPrompt, bio, tools, skills, whoCanAsk, maxConcurrentSegments, avatarBg, avatarUrl, model, fastModel, providerProfile, engineChoice, computerId,
         nativeFastMode: showFastMode && fastModeSupported && nativeFastMode,
       }, computersById, undefined, requestId)
       const rejected = (engine: EngineId) => new Error(t('agent.enginePinRejected', { engine: engineLabel(engine) }))
@@ -503,6 +504,17 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
               { key: 'admins', label: t('agent.whoCanAskAdmins') },
               { key: 'owner', label: t('agent.whoCanAskOwner') },
             ]}
+          />
+        </Field>
+        <Field label={t('agent.maxConcurrentSegmentsLabel')} hint={t('agent.maxConcurrentSegmentsHint')}>
+          <input
+            className="nx-input nx-mono"
+            type="number"
+            min={1}
+            max={16}
+            aria-label={t('agent.maxConcurrentSegmentsLabel')}
+            value={maxConcurrentSegments}
+            onChange={(e) => edit(setMaxConcurrentSegments)(e.target.value)}
           />
         </Field>
         <Field label={t('agent.engineLabel')} hint={t('agent.enginePreferenceHint')}>
