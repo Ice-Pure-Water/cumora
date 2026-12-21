@@ -1108,7 +1108,7 @@ export function PairingCode() {
 
 export function useComputersValue(): { online: number | null; outdated: boolean } {
   const loaded = useComputers((s) => s.loaded)
-  const online = useComputers((s) => Object.values(s.byId).filter((c) => c.status !== 'offline').length)
+  const online = useComputers((s) => Object.values(s.byId).filter((c) => c.kind !== 'server' && c.status !== 'offline').length)
   const outdated = useComputers((s) => Object.values(s.byId).some((c) => c.daemonOutdated))
   return { online: loaded ? online : null, outdated }
 }
@@ -1125,8 +1125,9 @@ export function ComputersPage({ route }: { route: Route }) {
   const finding = useContext(Finding)
   const [updating, setUpdating] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
-  const list = useMemo(() => Object.values(byId).sort((a, b) =>
-    (a.kind === 'server' ? 0 : 1) - (b.kind === 'server' ? 0 : 1) || a.name.localeCompare(b.name)), [byId])
+  const list = useMemo(() => Object.values(byId)
+    .filter((c) => c.kind !== 'server')
+    .sort((a, b) => a.name.localeCompare(b.name)), [byId])
   const sheet = route.search.get('sheet')
   const target = route.search.get('of')
   const sheetComputer = target ? byId[target] ?? null : null

@@ -50,7 +50,7 @@ export function StatusBar() {
 function ComputersChip() {
   const t = useT()
   const loaded = useComputers((s) => s.loaded)
-  const list = useComputers(useShallow((s) => Object.values(s.byId)))
+  const list = useComputers(useShallow((s) => Object.values(s.byId).filter((c) => c.kind !== 'server')))
   const menu = useMenu()
   const online = list.filter((c) => c.status !== 'offline').length
   const outdated = list.filter((c) => c.daemonOutdated).length
