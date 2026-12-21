@@ -2245,6 +2245,8 @@ ${skillsIndex.length === 0
   ? '  (no skills installed yet)'
   : skillsIndex.map((s) => `  - ${s.name} — ${s.description}`).join('\n')}
 
+${persona.skills?.length ? `Your capability tags (Bot-owned capabilities you can apply to any Task): ${persona.skills.join(', ')}\n` : ''}
+
 ${triageNote ? `Triage note:\n${triageNote}\n\n` : ''}${taskExecutionNote.length ? `${taskExecutionNote.join('\n')}\n\n` : ''}${peerWorkBlock}${wakeContext}
 
 Now decide — like a real teammate would. World actions use bash(); turn state uses set_turn_status():

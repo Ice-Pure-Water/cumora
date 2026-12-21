@@ -24,6 +24,8 @@ export interface Persona {
   model: string | null
   /** Optional per-agent small/fast model override; null = system default. */
   fastModel: string | null
+  /** Optional Bot-owned capability tags. */
+  skills?: string[]
   /** The tenant this persona belongs to. */
   companyId: string
 }
@@ -40,16 +42,16 @@ export async function getPersona(id: string): Promise<Persona | null> {
   if (personaCache.has(id)) return personaCache.get(id) ?? null
   const { rows } = await pool.query<{
     id: string; name: string; role: string | null; style: string | null;
-    model: string | null; fast_model: string | null; company_id: string
+    model: string | null; fast_model: string | null; skills: string[] | null; company_id: string
   }>(
-    `SELECT id, name, role, system_prompt AS style, model, fast_model, company_id
+    `SELECT id, name, role, system_prompt AS style, model, fast_model, skills, company_id
        FROM participants
       WHERE id = $1 AND kind = 'agent' AND departed_at IS NULL`,
     [id],
   )
   const r = rows[0]
   const persona: Persona | null = r
-    ? { id: r.id, name: r.name, role: r.role ?? '', style: r.style ?? '', model: r.model ?? null, fastModel: r.fast_model ?? null, companyId: r.company_id }
+    ? { id: r.id, name: r.name, role: r.role ?? '', style: r.style ?? '', model: r.model ?? null, fastModel: r.fast_model ?? null, skills: r.skills ?? undefined, companyId: r.company_id }
     : null
   personaCache.set(id, persona)
   return persona

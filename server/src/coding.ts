@@ -2743,30 +2743,42 @@ export function registerCodingRoutes(api: Router, auth: {
     )
     res.json({ tasks: rows })
   })
-  const agentForRoom = async (companyId: string, room: string, requested?: unknown, prompt?: string): Promise<string> => {
+  const agentForRoom = async (companyId: string, room: string, requested?: unknown, prompt?: string, requester?: { userId?: string | null }): Promise<string> => {
     const requestedId = typeof requested === 'string' && requested.trim() ? requested.trim() : null
     const terms = (prompt ?? '').toLowerCase().split(/[^a-z0-9\u4e00-\u9fff]+/).filter((term) => term.length >= 2).slice(0, 12)
-    const { rows } = await pool.query<{ id: string }>(
-      `SELECT p.id FROM conversation_members cm
+    const requesterRole = requester?.userId
+      ? (await pool.query<{ role: string }>(
+          `SELECT role FROM company_members WHERE company_id = $1 AND user_id = $2 LIMIT 1`,
+          [companyId, requester.userId],
+        )).rows[0]?.role ?? null
+      : null
+    const { rows } = await pool.query<{ id: string; who_can_ask: unknown }>(
+      `SELECT p.id, p.who_can_ask FROM conversation_members cm
          JOIN participants p ON p.id = cm.participant_id AND p.company_id = cm.company_id
         WHERE cm.conversation_id = $1 AND cm.company_id = $2
           AND p.kind = 'agent' AND p.departed_at IS NULL
           AND ($3::text IS NULL OR p.id = $3)
         ORDER BY (
           SELECT count(*) FROM unnest($4::text[]) AS term
-          WHERE lower(concat_ws(' ', p.name, p.role, p.bio, p.system_prompt, p.tools::text)) LIKE '%' || term || '%'
-        ) DESC, p.id
-        LIMIT 1`,
+          WHERE lower(concat_ws(' ', p.name, p.role, p.bio, p.system_prompt, p.tools::text, p.skills::text)) LIKE '%' || term || '%'
+        ) DESC, p.id`,
       [room, companyId, requestedId, terms],
     )
-    if (!rows[0]) throw new HttpError(404, 'no active Agent is available in this conversation')
-    return rows[0].id
+    const allowed = rows.find((row) => {
+      const raw = row.who_can_ask
+      const mode = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as { mode?: unknown }).mode : undefined
+      if (mode === 'owner') return requesterRole === 'owner'
+      if (mode === 'admins') return requesterRole === 'owner' || requesterRole === 'admin'
+      return true
+    })
+    if (!allowed) throw new HttpError(404, 'no active Agent is available to this requester in this conversation')
+    return allowed.id
   }
 
   api.get('/conversations/:id/execution-resources', async (req: AuthRequest, res: Response) => {
-    const { companyId } = await auth.requireCompanyRole(req)
+    const { companyId, userId } = await auth.requireCompanyRole(req)
     const room = String(req.params.id)
-    const agentId = await agentForRoom(companyId, room, req.query.agentId)
+    const agentId = await agentForRoom(companyId, room, req.query.agentId, undefined, { userId })
     await syncExecutionResourceCatalog(companyId)
     const resources = await listProjects({ companyId, agentId }, room)
     const { rows: agents } = await pool.query<{ id: string; name: string; role: string | null }>(
@@ -2885,8 +2897,8 @@ export function registerCodingRoutes(api: Router, auth: {
   })
 
   api.get('/conversations/:id/coding/projects', async (req: AuthRequest, res: Response) => {
-    const { companyId } = await auth.requireCompanyRole(req)
-    const agentId = await agentForRoom(companyId, String(req.params.id), req.query.agentId)
+    const { companyId, userId } = await auth.requireCompanyRole(req)
+    const agentId = await agentForRoom(companyId, String(req.params.id), req.query.agentId, undefined, { userId })
     return res.json(await listProjects({ companyId, agentId }, String(req.params.id)))
   })
   api.post('/conversations/:id/coding/launch', async (req: AuthRequest, res: Response) => {
@@ -2896,7 +2908,7 @@ export function registerCodingRoutes(api: Router, auth: {
     const prompt = body.prompt === undefined || body.prompt === null || body.prompt === ''
       ? await promptFromConversation(companyId, String(req.params.id))
       : promptText(body.prompt)
-    const agentId = await agentForRoom(companyId, String(req.params.id), body.agentId, prompt)
+    const agentId = await agentForRoom(companyId, String(req.params.id), body.agentId, prompt, { userId })
     const model = body.model === undefined || body.model === null || body.model === '' ? undefined : lineField(body.model, 256, 'model')
     const requestedEngine = body.engine === undefined ? undefined : lineField(body.engine, 128, 'engine')
     const isServerEngine = typeof requestedEngine === 'string' && requestedEngine.startsWith('server:')

@@ -153,6 +153,8 @@ export interface PersonaRow {
   model: string | null
   /** Per-agent fast/support model override. */
   fastModel?: string | null
+  /** Bot-owned capability tags reused across Tasks. */
+  skills?: string[]
   companyId: string
 }
 
