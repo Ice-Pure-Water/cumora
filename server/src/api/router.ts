@@ -4685,6 +4685,39 @@ api.post('/conversations/:id/messages', async (req, res) => {
 
   afterTextMessageCommitted(draft, messageId)
 
+  if (executionPlan && executionPlan.profiles.length > 0) {
+    const { rows: members } = await pool.query<{ id: string }>(
+      `SELECT p.id
+         FROM conversation_members cm
+         JOIN participants p ON p.id = cm.participant_id AND p.company_id = cm.company_id
+        WHERE cm.conversation_id = $1 AND cm.company_id = $2
+          AND p.kind = 'agent' AND p.departed_at IS NULL
+          AND p.id = ANY($3::text[])`,
+      [id, tenant, executionPlan.profiles.map((profile) => profile.botId)],
+    )
+    const allowed = new Set(members.map((member) => member.id))
+    const profiles = executionPlan.profiles.filter((profile) => allowed.has(profile.botId))
+    if (profiles.length > 0) {
+      const taskId = `task-${randomUUID()}`
+      await pool.query(
+        `INSERT INTO tasks(id,company_id,conversation_id,source_message_id,primary_bot_id,execution_plan,delivery_target)
+         VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb)`,
+        [taskId, tenant, id, messageId, profiles[0].botId, JSON.stringify(executionPlan), JSON.stringify({ conversationId: id, messageId })],
+      )
+      for (const profile of profiles) {
+        await pool.query(
+          `INSERT INTO task_segments(id,task_id,company_id,bot_id,resource_id,engine,model,input_context)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb)`,
+          [
+            `segment-${randomUUID()}`, taskId, tenant, profile.botId,
+            profile.resourceId ?? null, profile.engine ?? null, profile.model ?? null,
+            JSON.stringify({ sourceMessageId: messageId, conversationId: id }),
+          ],
+        )
+      }
+    }
+  }
+
   res.status(202).json({
     id: messageId,
     sequence: persistedSequence,

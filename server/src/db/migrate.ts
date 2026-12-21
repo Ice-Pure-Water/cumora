@@ -79,6 +79,7 @@ import { SERVER_POLICY_SQL, serverPolicyChecksum } from './migrations/0023-serve
 import { CODING_SESSION_MODEL_SQL, codingSessionModelChecksum } from './migrations/0024-coding-session-model.js'
 import { TASK_EXECUTION_PLAN_SQL, taskExecutionPlanChecksum } from './migrations/0025-task-execution-plan.js'
 import { EXECUTION_RESOURCES_SQL, executionResourcesChecksum } from './migrations/0026-execution-resources.js'
+import { TASKS_AND_SEGMENTS_SQL, tasksAndSegmentsChecksum } from './migrations/0027-tasks-and-segments.js'
 
 /** Frozen data backfill embedded in migration 0001. Exported so its behavior
  * can be exercised against PostgreSQL without replaying the whole migration. */
@@ -2760,6 +2761,12 @@ const VERSIONED_MIGRATIONS: readonly VersionedMigration[] = [
     sourceChecksum: executionResourcesChecksum(),
     transactional: true,
     up: async (client) => { await client.query(EXECUTION_RESOURCES_SQL) },
+  },
+  {
+    ...SCHEMA_MIGRATIONS[26],
+    sourceChecksum: tasksAndSegmentsChecksum(),
+    transactional: true,
+    up: async (client) => { await client.query(TASKS_AND_SEGMENTS_SQL) },
   },
 ]
 
