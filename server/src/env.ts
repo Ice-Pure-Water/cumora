@@ -32,6 +32,16 @@ export const env = {
   DISABLE_DAEMON_VERSION_CHECK: /^(1|true|yes|on)$/i.test(process.env.CUMORA_DISABLE_DAEMON_VERSION_CHECK ?? ''),
   DATABASE_URL: required('DATABASE_URL', `postgres://${process.env.USER ?? 'postgres'}@localhost:5432/cumora`),
   REDIS_URL: required('REDIS_URL', 'redis://localhost:6379'),
+  // OAuth remains available for non-self-hosted deployments when configured.
+  GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID ?? '',
+  GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET ?? '',
+  GITHUB_CLIENT_ID: process.env.GITHUB_CLIENT_ID ?? '',
+  GITHUB_CLIENT_SECRET: process.env.GITHUB_CLIENT_SECRET ?? '',
+  GITLAB_BASE_URL: (process.env.GITLAB_BASE_URL ?? 'https://gitlab.com').replace(/\/+$/, ''),
+  GITLAB_CLIENT_ID: process.env.GITLAB_CLIENT_ID ?? '',
+  GITLAB_CLIENT_SECRET: process.env.GITLAB_CLIENT_SECRET ?? '',
+  PUBLIC_ORIGIN: (process.env.PUBLIC_ORIGIN ?? process.env.CUMORA_PUBLIC_URL ?? `http://localhost:${process.env.PORT ?? 5181}`).replace(/\/+$/, ''),
+  AUTH_RETURN_ALLOWLIST: (process.env.AUTH_RETURN_ALLOWLIST ?? '').split(',').map((s) => s.trim()).filter(Boolean),
   // Model providers, credentials and model defaults are configured in the
   // Admin → Models directory (app_settings), not deployment environment
   // variables. Server model calls fail clearly until a provider is configured.
@@ -421,7 +431,8 @@ if (env.NODE_ENV === 'production') {
   if (env.AGENT_RUNTIME_SECRET === DEV_AGENT_RUNTIME_SECRET) {
     console.error(
       '[env] AGENT_RUNTIME_SECRET is unset, empty or still the dev default in production. ' +
-      'Set it to a high-entropy secret (e.g. `openssl rand -hex 32`) — refusing to start.',
+      'AGENT_RUNTIME_SECRET is still the dev default after fallback; set it to a high-entropy secret ' +
+      '(e.g. `openssl rand -hex 32`) — refusing to start.',
     )
     process.exit(1)
   }

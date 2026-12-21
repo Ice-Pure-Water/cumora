@@ -730,3 +730,12 @@ export async function unsuspendUser(args: {
     detail: { targetUserId: args.userId },
   })
 }
+
+/** Update the legacy account tier used by the current admin console. */
+export async function changeUserTier(userId: string, tier: 'free' | 'pro' | 'max'): Promise<void> {
+  const result = await pool.query(
+    `UPDATE users SET tier = $2, pro_trial_expires_at = NULL WHERE id = $1`,
+    [userId, tier],
+  )
+  if ((result.rowCount ?? 0) === 0) throw new HttpError(404, 'user not found')
+}

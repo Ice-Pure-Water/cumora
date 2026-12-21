@@ -554,7 +554,6 @@ export async function findOrCreateUserByProfile(
           cumoraUserId: userId,
           email: profile.email,
           displayName: profile.displayName,
-          tier: trialTier,
         })
         await pool.query(
           `UPDATE users SET sub2api_user_id = $1, sub2api_api_key = $2 WHERE id = $3`,

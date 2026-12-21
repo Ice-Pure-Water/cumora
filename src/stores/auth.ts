@@ -14,6 +14,8 @@ export interface AuthCompany {
   name: string
   slug: string
   role: string
+  /** plan tier of the company (owner's tier). 'free' agents are BYOA-only. */
+  tier?: 'free' | 'pro' | 'max' | string
 }
 
 export interface AuthUser {

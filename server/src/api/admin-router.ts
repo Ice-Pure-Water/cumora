@@ -16,21 +16,12 @@
  */
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import { pool } from '../db/pool.js'
-import {
-  addServerModelProvider,
-  fetchServerModelCatalog,
-  publicServerModelSettings,
-  removeServerModelProvider,
-  selectServerModelProvider,
-  saveServerModelSettings,
-  testServerProviderConnection,
-} from '../model-config.js'
 import { gravatarUrlForEmail, type AuthedRequest } from '../auth.js'
-import { getServerPolicy, saveServerPolicy } from '../server-policy.js'
 import {
   requireAdmin, HttpError,
   getSettings, setSetting, type AppSettings,
   listWaitlist, approveWaitlist, rejectWaitlist,
+  changeUserTier,
   suspendUser, unsuspendUser,
 } from '../admin.js'
 
@@ -104,93 +95,6 @@ adminRouter.put('/settings', safe(async (req, res) => {
   res.json(await getSettings())
 }))
 
-adminRouter.get('/server-policy', safe(async (req, res) => {
-  await requireAdmin(req)
-  res.json(await getServerPolicy())
-}))
-
-adminRouter.put('/server-policy', safe(async (req, res) => {
-  const updatedBy = await requireAdmin(req)
-  try {
-    res.json(await saveServerPolicy(req.body ?? {}, updatedBy))
-  } catch (error) {
-    throw new HttpError(400, error instanceof Error ? error.message : 'invalid server policy')
-  }
-}))
-
-/* ============== Server model provider ============== */
-
-adminRouter.get('/model-config', safe(async (req, res) => {
-  await requireAdmin(req)
-  res.json(await publicServerModelSettings())
-}))
-
-adminRouter.post('/model-config/providers', safe(async (req, res) => {
-  const updatedBy = await requireAdmin(req)
-  try {
-    res.status(201).json(await addServerModelProvider({
-      ...((req.body ?? {}) as Omit<Parameters<typeof addServerModelProvider>[0], 'updatedBy'>),
-      updatedBy,
-    }))
-  } catch (error) {
-    throw new HttpError(400, error instanceof Error ? error.message : 'invalid provider')
-  }
-}))
-
-adminRouter.post('/model-config/providers/:id/activate', safe(async (req, res) => {
-  const updatedBy = await requireAdmin(req)
-  try {
-    res.json(await selectServerModelProvider({ providerId: String(req.params.id), updatedBy }))
-  } catch (error) {
-    throw new HttpError(404, error instanceof Error ? error.message : 'provider not found')
-  }
-}))
-
-adminRouter.delete('/model-config/providers/:id', safe(async (req, res) => {
-  const updatedBy = await requireAdmin(req)
-  try {
-    res.json(await removeServerModelProvider({ providerId: String(req.params.id), updatedBy }))
-  } catch (error) {
-    throw new HttpError(404, error instanceof Error ? error.message : 'provider not found')
-  }
-}))
-
-adminRouter.put('/model-config', safe(async (req, res) => {
-  const updatedBy = await requireAdmin(req)
-  try {
-    res.json(await saveServerModelSettings({
-      ...((req.body ?? {}) as Omit<Parameters<typeof saveServerModelSettings>[0], 'updatedBy'>),
-      updatedBy,
-    }))
-  } catch (error) {
-    throw new HttpError(400, error instanceof Error ? error.message : 'invalid model configuration')
-  }
-}))
-
-adminRouter.post('/model-config/test', safe(async (req, res) => {
-  await requireAdmin(req)
-  try {
-    res.json(await testServerProviderConnection())
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'provider connection failed'
-    res.status(502).json({ error: message.slice(0, 240) })
-  }
-}))
-
-adminRouter.post('/model-config/catalog', safe(async (req, res) => {
-  const updatedBy = await requireAdmin(req)
-  try {
-    const items = await fetchServerModelCatalog({
-      ...((req.body ?? {}) as Omit<Parameters<typeof fetchServerModelCatalog>[0], 'updatedBy'>),
-      updatedBy,
-    })
-    res.json({ items })
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'model list could not be loaded'
-    res.status(502).json({ error: message.slice(0, 240) })
-  }
-}))
-
 /* ============== Users ============== */
 
 interface UserRowDb {
@@ -198,6 +102,7 @@ interface UserRowDb {
   email: string
   display_name: string
   avatar_url: string | null
+  tier: string
   is_admin: boolean
   sub2api_user_id: string | null
   created_at: string
@@ -216,6 +121,7 @@ function rowToUser(r: UserRowDb): Record<string, unknown> {
     // Gravatar fallback so the admin row always renders something —
     // legacy users (pre-b036935) and the dev seed have NULL here.
     avatarUrl: r.avatar_url ?? gravatarUrlForEmail(r.email),
+    tier: r.tier,
     isAdmin: r.is_admin,
     sub2apiUserId: r.sub2api_user_id ? Number(r.sub2api_user_id) : null,
     createdAt: r.created_at,
@@ -232,10 +138,11 @@ function rowToUser(r: UserRowDb): Record<string, unknown> {
   }
 }
 
-/** Paginated user list with optional search by email/name. */
+/** Paginated user list with optional search by email/name and tier filter. */
 adminRouter.get('/users', safe(async (req, res) => {
   await requireAdmin(req)
   const q = (typeof req.query.q === 'string' ? req.query.q : '').trim()
+  const tier = (typeof req.query.tier === 'string' ? req.query.tier : '').trim()
   const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 50))
   const offset = Math.max(0, Number(req.query.offset) || 0)
 
@@ -245,11 +152,15 @@ adminRouter.get('/users', safe(async (req, res) => {
     params.push(`%${q.toLowerCase()}%`)
     where.push(`(LOWER(u.email) LIKE $${params.length} OR LOWER(u.display_name) LIKE $${params.length})`)
   }
+  if (tier === 'free' || tier === 'pro' || tier === 'max') {
+    params.push(tier)
+    where.push(`u.tier = $${params.length}`)
+  }
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : ''
   params.push(limit)
   params.push(offset)
   const { rows } = await pool.query<UserRowDb>(
-    `SELECT u.id, u.email, u.display_name, u.avatar_url, u.is_admin, u.sub2api_user_id,
+    `SELECT u.id, u.email, u.display_name, u.avatar_url, u.tier, u.is_admin, u.sub2api_user_id,
             u.created_at, u.last_login_at,
             u.suspended_at, u.suspension_reason, u.suspended_by,
             (SELECT COUNT(*)::int FROM company_members cm WHERE cm.user_id = u.id) AS company_count
@@ -277,7 +188,7 @@ adminRouter.get('/users/:id', safe(async (req, res) => {
   await requireAdmin(req)
   const id = String(req.params.id)
   const { rows } = await pool.query<UserRowDb>(
-    `SELECT u.id, u.email, u.display_name, u.avatar_url, u.is_admin, u.sub2api_user_id,
+    `SELECT u.id, u.email, u.display_name, u.avatar_url, u.tier, u.is_admin, u.sub2api_user_id,
             u.created_at, u.last_login_at,
             u.suspended_at, u.suspension_reason, u.suspended_by,
             (SELECT COUNT(*)::int FROM company_members cm WHERE cm.user_id = u.id) AS company_count
@@ -307,14 +218,23 @@ adminRouter.get('/users/:id', safe(async (req, res) => {
   })
 }))
 
-/** Patch the admin bit and/or suspension state. Returns the refreshed user row. */
+/** Patch tier, admin bit, and/or suspension state. Returns the refreshed
+ *  user row. All three fields are independently optional — the patch is
+ *  field-wise, mirroring how the admin UI sends each toggle separately. */
 adminRouter.patch('/users/:id', safe(async (req, res) => {
   const adminId = await requireAdmin(req)
   const id = String(req.params.id)
   const body = (req.body ?? {}) as {
+    tier?: string
     isAdmin?: boolean
     suspended?: boolean
     suspensionReason?: string | null
+  }
+
+  if (typeof body.tier === 'string') {
+    const t = body.tier
+    if (t !== 'free' && t !== 'pro' && t !== 'max') throw new HttpError(400, 'invalid tier')
+    await changeUserTier(id, t)
   }
 
   if (typeof body.isAdmin === 'boolean') {
@@ -344,7 +264,7 @@ adminRouter.patch('/users/:id', safe(async (req, res) => {
   }
 
   const { rows } = await pool.query<UserRowDb>(
-    `SELECT u.id, u.email, u.display_name, u.avatar_url, u.is_admin, u.sub2api_user_id,
+    `SELECT u.id, u.email, u.display_name, u.avatar_url, u.tier, u.is_admin, u.sub2api_user_id,
             u.created_at, u.last_login_at,
             u.suspended_at, u.suspension_reason, u.suspended_by,
             (SELECT COUNT(*)::int FROM company_members cm WHERE cm.user_id = u.id) AS company_count
@@ -395,9 +315,12 @@ adminRouter.post('/waitlist/:id/reject', safe(async (req, res) => {
 adminRouter.get('/stats', safe(async (req, res) => {
   await requireAdmin(req)
   const [users, waitlist, companies, agents] = await Promise.all([
-    pool.query<{ total: string; admins: string }>(
+    pool.query<{ total: string; admins: string; free: string; pro: string; max: string }>(
       `SELECT COUNT(*)::text AS total,
-              COUNT(*) FILTER (WHERE is_admin)::text AS admins
+              COUNT(*) FILTER (WHERE is_admin)::text AS admins,
+              COUNT(*) FILTER (WHERE tier = 'free')::text AS free,
+              COUNT(*) FILTER (WHERE tier = 'pro')::text AS pro,
+              COUNT(*) FILTER (WHERE tier = 'max')::text AS max
          FROM users`,
     ),
     pool.query<{ pending: string; approved: string; rejected: string }>(
@@ -413,6 +336,11 @@ adminRouter.get('/stats', safe(async (req, res) => {
     users: {
       total:  Number(users.rows[0]?.total ?? 0),
       admins: Number(users.rows[0]?.admins ?? 0),
+      tiers:  {
+        free: Number(users.rows[0]?.free ?? 0),
+        pro:  Number(users.rows[0]?.pro ?? 0),
+        max:  Number(users.rows[0]?.max ?? 0),
+      },
     },
     waitlist: {
       pending:  Number(waitlist.rows[0]?.pending ?? 0),
