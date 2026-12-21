@@ -2089,8 +2089,13 @@ export class AgentRunner {
     private readonly agent: AgentInfo,
     engine: EngineId,
     private readonly provider?: ProviderProfile,
+    initialRuntimeToken?: { token: string; expiresInSeconds: number },
   ) {
     this.engine = engine
+    if (initialRuntimeToken) {
+      this.token = initialRuntimeToken.token
+      this.tokenExpiresAt = Date.now() + initialRuntimeToken.expiresInSeconds * 1000
+    }
     this.home = join(AGENTS_ROOT, agent.id)
     this.binDir = join(this.home, 'bin')
     // The fixed MCP server runs outside the model sandbox. Its source and the
@@ -2428,6 +2433,10 @@ export class AgentRunner {
       && this.agent.model === agent.model
       && this.agent.fastModel === agent.fastModel
       && (this.agent.nativeFastMode ?? false) === (agent.nativeFastMode ?? false)
+  }
+
+  async runSegment(): Promise<void> {
+    await this.runTurn('execution-segment')
   }
 
   private async ensureToken(signal?: AbortSignal): Promise<string> {
@@ -3901,8 +3910,68 @@ async function doRun(serverOverride?: string): Promise<void> {
   }
 
   const runners = new Map<string, AgentRunner>()
+  const segmentRunners = new Set<string>()
   const codexMigrationFailures = new Map<string, { message: string; reported: Set<string>; token: string; tokenExpiresAt: number }>()
   const engineInventoryStabilizer = new EngineInventoryStabilizer()
+
+  const claimAndRunSegment = async (): Promise<void> => {
+    let segment: any
+    try {
+      const response = await fetch(`${cfg.serverUrl}/api/execution/claim`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${cfg.deviceToken}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ engines: engineInventory.current }),
+      })
+      if (response.status === 204) return
+      if (!response.ok) throw new Error(`execution claim HTTP ${response.status}`)
+      segment = await response.json()
+    } catch (error) {
+      console.warn('[computer] execution Segment claim failed:', error instanceof Error ? error.message : error)
+      return
+    }
+    if (!segment?.id || segmentRunners.has(segment.id)) return
+    const engine = segment.engine as EngineId | null
+    if (!engine || !engineInventory.current.includes(engine)) {
+      console.warn(`[computer] execution Segment ${segment.id} requested unavailable engine ${segment.engine ?? 'none'}`)
+      return
+    }
+    segmentRunners.add(segment.id)
+    try {
+      const tokenResponse = await api<{ token: string; expiresInSeconds: number }>(cfg.serverUrl, `/api/execution/segments/${encodeURIComponent(segment.id)}/runtime-token`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${cfg.deviceToken}` },
+        body: JSON.stringify({ leaseId: segment.leaseId }),
+      })
+      const runner = new AgentRunner(cfg, {
+        id: segment.bot_id,
+        name: segment.name ?? segment.bot_id,
+        role: segment.role ?? null,
+        systemPrompt: segment.system_prompt ?? null,
+        engine,
+        model: segment.model ?? null,
+        fastModel: segment.fast_model ?? null,
+        providerProfile: segment.provider_profile ?? null,
+        nativeFastMode: segment.native_fast_mode ?? false,
+      }, engine, undefined, tokenResponse)
+      await runner.start()
+      await runner.runSegment()
+      await api(cfg.serverUrl, `/api/execution/segments/${encodeURIComponent(segment.id)}/result`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${cfg.deviceToken}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ leaseId: segment.leaseId, ok: true, result: { executor: 'local', engine, model: segment.model ?? null } }),
+      })
+      await runner.stop({ forceEngine: false })
+    } catch (error) {
+      console.error(`[computer] execution Segment ${segment.id} failed:`, error instanceof Error ? error.message : error)
+      await api(cfg.serverUrl, `/api/execution/segments/${encodeURIComponent(segment.id)}/result`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${cfg.deviceToken}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ leaseId: segment.leaseId, ok: false, error: error instanceof Error ? error.message : String(error) }),
+      }).catch(() => {})
+    } finally {
+      segmentRunners.delete(segment.id)
+    }
+  }
 
   const syncOnce = async (): Promise<void> => {
     let agents: AgentInfo[]
@@ -4002,6 +4071,7 @@ async function doRun(serverOverride?: string): Promise<void> {
         await runner.stop({ forceEngine: true, purgeAttachments: true })
       }
     }
+    await claimAndRunSegment()
   }
 
   // Poll ticks and reconnects can overlap. Serialize reconciliation so a later

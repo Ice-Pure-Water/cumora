@@ -798,6 +798,36 @@ export async function mintAgentRuntimeToken(args: {
   return { token, expiresInSeconds: AGENT_TOKEN_TTL_SECONDS }
 }
 
+/** Mint a runtime token for a Task Segment claimed by a Computer. This is the
+ * transition path away from permanent Bot-to-Computer placement: the lease is
+ * the authority for this token and expires with the Segment. */
+export async function mintSegmentRuntimeToken(args: {
+  companyId: string
+  computerId: string
+  segmentId: string
+  leaseId: string
+}): Promise<{ token: string; expiresInSeconds: number; agentId: string } | null> {
+  const { rows } = await pool.query<{ agent_id: string }>(
+    `SELECT s.bot_id AS agent_id
+       FROM task_segments s
+      WHERE s.id = $1 AND s.company_id = $2
+        AND s.lease_id = $3 AND s.resource_id = $4
+        AND s.status IN ('claimed', 'running')
+      LIMIT 1`,
+    [args.segmentId, args.companyId, args.leaseId, `computer:${args.computerId}`],
+  )
+  const segment = rows[0]
+  if (!segment) return null
+  const token = signAgentToken({
+    agentId: segment.agent_id,
+    companyId: args.companyId,
+    computerId: args.computerId,
+    assignmentId: args.leaseId,
+    ttlSeconds: AGENT_TOKEN_TTL_SECONDS,
+  })
+  return { token, expiresInSeconds: AGENT_TOKEN_TTL_SECONDS, agentId: segment.agent_id }
+}
+
 /** No deployment-wide model defaults exist. This exhaustive map keeps
  *  engine discovery explicit and makes the local engine/provider responsible
  *  for its own default when neither Agent nor Computer has a pin. */

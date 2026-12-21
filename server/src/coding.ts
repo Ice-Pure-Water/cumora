@@ -18,7 +18,7 @@ import { computerSupportsCapability, sanitizeHostInfo } from '../../shared/host-
 import { joinBodyArgs, type ParsedArgs } from './agents/cli-parse.js'
 import type { CliResult } from './agents/cli-result.js'
 import { deliverCodingControl, deliverCodingWork } from './agents/computer/control-bus.js'
-import { sanitizeDetectedEngines } from './agents/computer/registry.js'
+import { mintSegmentRuntimeToken, sanitizeDetectedEngines } from './agents/computer/registry.js'
 import { wakeAgent } from './agents/scheduler.js'
 import { stripLoneSurrogates } from './agents/text-safety.js'
 import { createAsk, type PublicAsk } from './asks.js'
@@ -2722,12 +2722,15 @@ export function registerCodingRoutes(api: Router, auth: {
     const claimed = await withOutboxTransaction(async (client) => {
       const { rows } = await client.query<{
         id: string; task_id: string; bot_id: string; resource_id: string | null; engine: string | null; model: string | null
+        name: string; role: string | null; system_prompt: string | null; fast_model: string | null; provider_profile: string | null; native_fast_mode: boolean
         input_context: unknown; execution_plan: unknown
       }>(
         `SELECT s.id, s.task_id, s.bot_id, s.resource_id, s.engine, s.model,
+                p.name, p.role, p.system_prompt, p.fast_model, p.provider_profile, p.native_fast_mode,
                 s.input_context, t.execution_plan
            FROM task_segments s
            JOIN tasks t ON t.id = s.task_id AND t.company_id = s.company_id
+           JOIN participants p ON p.id = s.bot_id AND p.company_id = s.company_id
           WHERE s.company_id = $1 AND s.status = 'queued'
             AND (s.resource_id IS NULL OR s.resource_id = $2)
             AND (s.engine IS NULL OR s.engine = ANY($3::text[]))
@@ -2745,11 +2748,21 @@ export function registerCodingRoutes(api: Router, auth: {
           RETURNING *`,
         [candidate.id, leaseId],
       )
-      return updated.rows
+      return updated.rows[0] ? [{ ...candidate }] : []
     })
     const segment = claimed[0]
     if (!segment) return res.status(204).end()
     return res.json({ ...segment, leaseId })
+  })
+
+  api.post('/execution/segments/:id/runtime-token', async (req: AuthRequest, res: Response) => {
+    const { companyId, computerId } = await auth.requireDevice(req)
+    const leaseId = typeof req.body?.leaseId === 'string' ? req.body.leaseId : ''
+    const minted = await mintSegmentRuntimeToken({
+      companyId, computerId, segmentId: String(req.params.id), leaseId,
+    })
+    if (!minted) throw new HttpError(404, 'execution segment lease not found')
+    return res.json(minted)
   })
 
   api.post('/execution/segments/:id/heartbeat', async (req: AuthRequest, res: Response) => {

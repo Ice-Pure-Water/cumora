@@ -22,10 +22,19 @@ export async function isRuntimeAgentAuthorized(
         AND c.company_id = p.company_id
         AND c.revoked_at IS NULL
       WHERE p.id = $1 AND p.company_id = $2
-        AND p.computer_id IS NOT DISTINCT FROM $3::text
-        AND p.runtime_assignment_id = $4
         AND p.kind = 'agent' AND p.departed_at IS NULL
-        AND (p.computer_id IS NULL OR c.id IS NOT NULL)
+        AND (
+          (p.computer_id IS NOT DISTINCT FROM $3::text
+           AND p.runtime_assignment_id = $4
+           AND (p.computer_id IS NULL OR c.id IS NOT NULL))
+          OR EXISTS (
+            SELECT 1 FROM task_segments segment
+             WHERE segment.bot_id = p.id AND segment.company_id = p.company_id
+               AND segment.resource_id = ('computer:' || $3::text)
+               AND segment.lease_id = $4
+               AND segment.status IN ('claimed','running')
+          )
+        )
       LIMIT 1`,
     [claims.sub, claims.companyId, claims.computerId, claims.assignmentId],
   )
