@@ -1682,10 +1682,10 @@ export const api = {
   /* ============== Coding Machines ============== */
   listCodingSessions: (conversationId: string) =>
     http<{ sessions: CodingSession[] }>(`/conversations/${encodeURIComponent(conversationId)}/coding`),
-  listCodingProjects: (conversationId: string, agentId: string) =>
-    http<{ byoa: Array<{ key: string; label: string }>; t3: Array<{ id: string; label: string; projects?: Array<{ key: string; label: string }>; error?: string }>; hint?: string }>(
-      `/conversations/${encodeURIComponent(conversationId)}/coding/projects?agentId=${encodeURIComponent(agentId)}`),
-  launchCoding: (conversationId: string, input: { agentId: string; resource: 'server' | 'local'; serverId?: string; project: string; title: string; prompt: string; engine?: string }) =>
+  listCodingProjects: (conversationId: string, agentId?: string) =>
+    http<{ byoa: Array<{ key: string; label: string }>; t3: Array<{ id: string; label: string; projects?: Array<{ key: string; label: string }>; error?: string }>; engines: Array<{ id: string; label: string; resource: 'server' | 'local'; computerId?: string; serverId?: string }>; hint?: string }>(
+      `/conversations/${encodeURIComponent(conversationId)}/coding/projects${agentId ? `?agentId=${encodeURIComponent(agentId)}` : ''}`),
+  launchCoding: (conversationId: string, input: { agentId?: string; engine: string; serverId?: string; project: string; prompt: string }) =>
     http<{ id: string }>(`/conversations/${encodeURIComponent(conversationId)}/coding/launch`, {
       method: 'POST', body: JSON.stringify(input),
     }),

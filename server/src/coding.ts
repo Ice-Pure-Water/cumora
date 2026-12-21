@@ -744,6 +744,7 @@ export interface CodingComputerDiagnostics {
 }
 
 type ComputerDiagRow = {
+  id?: string
   name: string
   status: string
   network_enabled: boolean
@@ -751,6 +752,7 @@ type ComputerDiagRow = {
   unsandboxed_enabled: boolean
   unsandboxed_active: boolean
   host_info: unknown
+  available_engines?: string[]
 }
 
 export function buildComputerDiagnostics(row: ComputerDiagRow): CodingComputerDiagnostics {
@@ -919,7 +921,12 @@ async function postRoomMessage(
   return { draft: fullDraft, messageId: written.persisted.id }
 }
 
-async function launch(actor: Agent, room: string, options: { project: string; title: string; prompt: string; engine?: string; server?: string }) {
+function codingTitleFromPrompt(prompt: string): string {
+  const firstLine = prompt.split(/\r?\n/).map((line) => line.trim()).find(Boolean) ?? 'Coding task'
+  return firstLine.length <= 160 ? firstLine : `${firstLine.slice(0, 157)}...`
+}
+
+async function launch(actor: Agent, room: string, options: { project: string; title?: string; prompt: string; engine?: string; server?: string }) {
   // Verify room membership and room kind BEFORE contacting external T3 servers.
   const convo = await roomMember(actor.companyId, actor.agentId, room)
   if (convo.kind === 'email') throw new HttpError(400, 'coding sessions cannot be launched from email threads')
@@ -971,7 +978,7 @@ async function launch(actor: Agent, room: string, options: { project: string; ti
         sessionId, actor.companyId, room, actor.agentId,
         options.server ? null : host.computer_id, options.server ?? null,
         projectKey, projectBinding, repoUrl,
-        redact(options.title), engine, options.server ? null : `cumora/${sessionId}`,
+        redact(options.title?.trim() || codingTitleFromPrompt(options.prompt)), engine, options.server ? null : `cumora/${sessionId}`,
       ],
     )
     return queue(client, s, { kind: 'launch', prompt: options.prompt })
@@ -1589,7 +1596,7 @@ export function parseCodingCli(parsed: ParsedArgs): CodingCommand {
 async function listProjects(actor: Agent, room: string) {
   await roomMember(actor.companyId, actor.agentId, room)
   const { rows: [local] } = await pool.query<ComputerDiagRow & { coding_projects: unknown; kind: string }>(
-    `SELECT c.coding_projects, c.kind, c.name, c.status, c.network_enabled, c.network_active,
+    `SELECT c.id, c.coding_projects, c.kind, c.name, c.status, c.available_engines, c.network_enabled, c.network_active,
             c.unsandboxed_enabled, c.unsandboxed_active, c.host_info
        FROM participants p JOIN computers c
        ON c.id = p.computer_id AND c.company_id = p.company_id AND c.revoked_at IS NULL
@@ -1606,10 +1613,18 @@ async function listProjects(actor: Agent, room: string) {
   }))
   const byoa = codingProjects(local?.coding_projects ?? [])
   const computer = local && local.kind !== 'cloud' ? buildComputerDiagnostics(local) : null
+  const engines = [
+    ...t3.map((server) => ({ id: `server:${server.id}`, label: `Server · ${server.label}`, resource: 'server' as const, serverId: server.id })),
+    ...(local?.kind !== 'cloud' ? (local?.available_engines ?? []).filter(codingEngine).map((id) => ({
+      id, label: id === 'claude' ? 'Claude Code' : 'Codex', resource: 'local' as const,
+      computerId: local?.id,
+    })) : []),
+  ]
   const hasT3Projects = t3.some((entry) => 'projects' in entry && Array.isArray(entry.projects) && entry.projects.length > 0)
   return {
     byoa,
     t3,
+    engines,
     ...(computer ? { computer } : {}),
     ...(byoa.length === 0 && !hasT3Projects
       ? { hint: 'No pre-registered coding projects yet. You can launch a BYOA session directly with any HTTPS Git URL (`cumora coding launch <room> https://github.com/owner/repo --title "<title>" -- "<prompt>"`), or the operator can pre-register a local clone with `cumora agent computer project add <key> <local-repo-path>`.' }
@@ -2552,33 +2567,41 @@ export function registerCodingRoutes(api: Router, auth: {
     const { companyId, userId } = await auth.requireCompany(req)
     res.json({ sessions: await listCoding(companyId, userId, String(req.params.id)) })
   })
-  api.get('/conversations/:id/coding/projects', async (req: AuthRequest, res: Response) => {
-    const { companyId, userId } = await auth.requireCompanyRole(req)
-    const agentId = typeof req.query.agentId === 'string' ? req.query.agentId : ''
-    if (!agentId) throw new HttpError(400, 'agentId is required')
-    const exists = await pool.query(
-      `SELECT 1 FROM participants WHERE id = $1 AND company_id = $2 AND kind = 'agent' AND departed_at IS NULL`,
-      [agentId, companyId],
+  const agentForRoom = async (companyId: string, room: string, requested?: unknown): Promise<string> => {
+    const requestedId = typeof requested === 'string' && requested.trim() ? requested.trim() : null
+    const { rows } = await pool.query<{ id: string }>(
+      `SELECT p.id FROM conversation_members cm
+         JOIN participants p ON p.id = cm.participant_id AND p.company_id = cm.company_id
+        WHERE cm.conversation_id = $1 AND cm.company_id = $2
+          AND p.kind = 'agent' AND p.departed_at IS NULL
+          AND ($3::text IS NULL OR p.id = $3)
+        ORDER BY p.id LIMIT 1`,
+      [room, companyId, requestedId],
     )
-    if (!exists.rowCount) throw new HttpError(404, 'agent not found')
+    if (!rows[0]) throw new HttpError(404, 'no active Agent is available in this conversation')
+    return rows[0].id
+  }
+
+  api.get('/conversations/:id/coding/projects', async (req: AuthRequest, res: Response) => {
+    const { companyId } = await auth.requireCompanyRole(req)
+    const agentId = await agentForRoom(companyId, String(req.params.id), req.query.agentId)
     return res.json(await listProjects({ companyId, agentId }, String(req.params.id)))
   })
   api.post('/conversations/:id/coding/launch', async (req: AuthRequest, res: Response) => {
     const { companyId } = await auth.requireCompanyRole(req)
     const body = (req.body ?? {}) as Record<string, unknown>
-    const agentId = lineField(body.agentId, 128, 'agentId')
+    const agentId = await agentForRoom(companyId, String(req.params.id), body.agentId)
     const project = lineField(body.project, 512, 'project')
-    const title = lineField(body.title, 160, 'title')
     const prompt = promptText(body.prompt)
-    const resource = body.resource === 'server' ? 'server' : 'local'
-    const engine = body.engine === undefined ? undefined : lineField(body.engine, 64, 'engine')
-    const server = resource === 'server' ? lineField(body.serverId, 64, 'serverId') : undefined
-    const exists = await pool.query(
-      `SELECT 1 FROM participants WHERE id = $1 AND company_id = $2 AND kind = 'agent' AND departed_at IS NULL`,
-      [agentId, companyId],
-    )
-    if (!exists.rowCount) throw new HttpError(404, 'agent not found')
-    res.status(201).json(await launch({ companyId, agentId }, String(req.params.id), { project, title, prompt, engine, server }))
+    const requestedEngine = body.engine === undefined ? undefined : lineField(body.engine, 64, 'engine')
+    const isServerEngine = typeof requestedEngine === 'string' && requestedEngine.startsWith('server:')
+    const requestedServerId = isServerEngine ? requestedEngine.slice('server:'.length) : body.serverId
+    const server = isServerEngine
+      ? (typeof requestedServerId === 'string' && requestedServerId.trim() ? lineField(requestedServerId, 64, 'serverId') : undefined)
+      : undefined
+    if (isServerEngine && !server) throw new HttpError(409, 'no Server coding provider is configured')
+    const engine = isServerEngine ? undefined : requestedEngine
+    res.status(201).json(await launch({ companyId, agentId }, String(req.params.id), { project, prompt, engine, server }))
   })
   api.get('/coding/sessions/:id', async (req: AuthRequest, res: Response) => {
     const { companyId, userId } = await auth.requireCompany(req)
