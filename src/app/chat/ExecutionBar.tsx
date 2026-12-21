@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import { api } from '@/api/client'
 import { useT } from '@/lib/i18n'
 import type { Conversation } from '@/types'
@@ -30,10 +31,11 @@ export function ExecutionBar({
   const [engines, setEngines] = useState<ExecutionEngine[]>([])
   const [profiles, setProfiles] = useState<TaskExecutionProfile[]>([])
   const [activeBot, setActiveBot] = useState<string>('')
-  const agents = useParticipants((state) => conversation.members
+  const lastPlan = useRef('')
+  const agents = useParticipants(useShallow((state) => conversation.members
     .map((id) => state.byId[id])
     .filter((participant) => participant?.kind === 'agent' && !participant.departedAt)
-    .map((participant) => participant!.id))
+    .map((participant) => participant!.id)))
   const agentKey = agents.join(',')
 
   useEffect(() => {
@@ -50,8 +52,11 @@ export function ExecutionBar({
   }, [conversation.id, agentKey])
 
   useEffect(() => {
-    if (profiles.length > 0) onChange({ profiles })
-    else onChange(null)
+    const next = profiles.length > 0 ? { profiles } : null
+    const serialized = next ? JSON.stringify(next) : ''
+    if (serialized === lastPlan.current) return
+    lastPlan.current = serialized
+    onChange(next)
   }, [profiles, onChange])
 
   const active = profiles.find((profile) => profile.botId === activeBot) ?? profiles[0]
