@@ -7534,9 +7534,9 @@ export function parseCodingStreamLine(
   return { changed: true, commandChanged, outputChanged }
 }
 
-/** Run one sandboxed Claude Code or Codex turn inside a linked git worktree.
- *  Always enforces the secure coding sandbox regardless of the daemon's
- *  `CUMORA_BYOA_ALLOW_UNSANDBOXED` compatibility mode. */
+/** Run a Claude Code or Codex turn inside a linked git worktree.
+ *  Direct local Agent CLI access is allowed when the daemon is configured for
+ *  the current deployment model; Server still owns session state and persistence. */
 export async function runCodingWorktreeTurn(
   input: CodingWorktreeTurnInput,
 ): Promise<CodingWorktreeTurnResult> {
@@ -7555,12 +7555,13 @@ export async function runCodingWorktreeTurn(
     throw new Error(`coding requires ${input.engine} ${minimum ?? 'a supported version'} or later`)
   }
 
-  const safePath = codingSafePath((input.baseEnv ?? process.env).PATH, worktree, repoGitDir, input.engine)
-  // Force secure mode on coding turns even if the daemon runs with compatibility mode enabled.
+  const baseEnv = input.baseEnv ?? process.env
+  const directAccess = allowUnsandboxedByoa(baseEnv)
+  const safePath = directAccess ? (baseEnv.PATH ?? process.env.PATH) : codingSafePath(baseEnv.PATH, worktree, repoGitDir, input.engine)
   const rawEnv: NodeJS.ProcessEnv = {
-    ...(input.baseEnv ?? process.env),
+    ...baseEnv,
     PATH: safePath,
-    CUMORA_BYOA_ALLOW_UNSANDBOXED: '0',
+    CUMORA_BYOA_ALLOW_UNSANDBOXED: directAccess ? '1' : '0',
   }
 
   let command = bin
@@ -7584,7 +7585,7 @@ export async function runCodingWorktreeTurn(
       '-p', '--output-format', 'stream-json', '--verbose',
       ...(model ? ['--model', model] : []),
       ...(input.resumeId ? ['--resume', input.resumeId] : []),
-      ...claudeCodingFlags({ worktree, repoGitDir, workerTmp, env }),
+      ...(directAccess ? [] : claudeCodingFlags({ worktree, repoGitDir, workerTmp, env })),
     ]
   } else {
     // Prepare Codex provider BEFORE codexRuntimeEnv rewrites CODEX_HOME so
@@ -7596,10 +7597,12 @@ export async function runCodingWorktreeTurn(
     env = runtime.env
     const pinnedModel = modelIdOrNull(input.model)
     initialCommand = ['codex exec', ...(pinnedModel ? ['--model', pinnedModel] : []), ...(input.resumeId ? ['resume'] : [])].join(' ')
-    args = codexCodingExecArgs(
-      { worktree, repoGitDir, workerTmp, env: rawEnv },
-      { resumeId: input.resumeId, providerArgs: runtime.provider.args, model: pinnedModel },
-    )
+    args = directAccess
+      ? ['exec', '--dangerously-bypass-approvals-and-sandbox', '--skip-git-repo-check', '--json', ...runtime.provider.args, ...(pinnedModel ? ['--model', pinnedModel] : []), ...(input.resumeId ? ['resume', input.resumeId] : []), '-']
+      : codexCodingExecArgs(
+          { worktree, repoGitDir, workerTmp, env: rawEnv },
+          { resumeId: input.resumeId, providerArgs: runtime.provider.args, model: pinnedModel },
+        )
   }
   if (input.forceSignal?.aborted) {
     throw new CodingTurnAbortedError('force')

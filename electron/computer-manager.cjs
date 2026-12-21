@@ -276,6 +276,9 @@ class ComputerManager {
       ...this.env,
       ELECTRON_RUN_AS_NODE: '1',
       CUMORA_SHUTDOWN_GRACE_MS: '1000',
+      // Local project development runs the selected Agent CLI directly on the
+      // chosen project root; Server keeps the durable Bot/session state.
+      CUMORA_BYOA_ALLOW_UNSANDBOXED: this.env.CUMORA_BYOA_ALLOW_UNSANDBOXED ?? '1',
       CUMORA_SERVER_URL: serverUrl,
     }
   }
