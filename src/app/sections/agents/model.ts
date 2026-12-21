@@ -207,6 +207,10 @@ export function savePlan(
     model,
     fastModel,
     nativeFastMode: form.nativeFastMode,
+    // Engine is a profile preference, not a Computer binding. Persist it with
+    // the profile so Resource Resolver can honor it when choosing a host.
+    engine: pinned ?? null,
+    engineInherit: inherit,
   }
   if (!agent) {
     return {

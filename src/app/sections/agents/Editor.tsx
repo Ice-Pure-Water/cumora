@@ -308,11 +308,9 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
       } else {
         id = plan.id
         await api.updateAgent(id, plan.update)
-        if (plan.assign && plan.assign.computerId && plan.assign.engine) {
-          const a = plan.assign
-          const out = await api.assignAgentComputer(id, a.computerId, a.engine, a.inherit, a.model, a.fastModel, a.providerProfile, a.nativeFastMode)
-          if (plan.pin && out.engine !== plan.pin) throw rejected(plan.pin)
-        }
+        // A Bot is not bound to a Computer. Engine/Model preferences are stored
+        // with the profile; Task execution selects a Resource at runtime from
+        // the preconfigured Resource Catalog, never a fixed host.
       }
       haptic('success')
       await onSaved(id)

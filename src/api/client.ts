@@ -364,6 +364,11 @@ export interface AgentInput {
   fastModel?: string | null
   /** Native provider speed setting, independent of either model choice. */
   nativeFastMode?: boolean
+  /** Engine preference. A preference is not a Computer binding: Task execution
+   *  selects a Resource at runtime from the Resource Catalog. */
+  engine?: string | null
+  /** True = follow the selected Engine default; false = pin `engine`. */
+  engineInherit?: boolean
   tools?: string[]
 }
 

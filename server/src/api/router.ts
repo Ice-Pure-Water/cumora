@@ -3154,6 +3154,7 @@ interface AgentBody {
   systemPrompt?: unknown; bio?: unknown
   initial?: unknown; avatarBg?: unknown; avatarUrl?: unknown
   model?: unknown; fastModel?: unknown; nativeFastMode?: unknown
+  engine?: unknown; engineInherit?: unknown
   tools?: unknown
 }
 function readAgentBody(b: AgentBody): {
@@ -3167,12 +3168,21 @@ function readAgentBody(b: AgentBody): {
   /** small-brain model override; same semantics as `model` */
   fastModel?: string | null
   nativeFastMode?: boolean
+  engine?: string | null
+  engineInherit?: boolean
   tools?: string[] | null
 } {
   const out: Record<string, unknown> = {}
   if (b.nativeFastMode !== undefined) {
     if (typeof b.nativeFastMode !== 'boolean') throw new HttpError(400, 'nativeFastMode must be a boolean')
     out.nativeFastMode = b.nativeFastMode
+  }
+  if (b.engine === null) out.engine = null
+  else if (typeof b.engine === 'string' && b.engine.trim()) out.engine = b.engine.trim().slice(0, 32)
+  else if (b.engine !== undefined) throw new HttpError(400, 'engine must be a string or null')
+  if (b.engineInherit !== undefined) {
+    if (typeof b.engineInherit !== 'boolean') throw new HttpError(400, 'engineInherit must be a boolean')
+    out.engineInherit = b.engineInherit
   }
   if (typeof b.id === 'string')           out.id = b.id.trim()
   if (typeof b.name === 'string')         out.name = b.name.trim()
@@ -3365,6 +3375,8 @@ api.put('/agents/:id', async (req, res) => {
   if (data.model !== undefined)        push('model', data.model)             // null clears it (use default)
   if (data.fastModel !== undefined)    push('fast_model', data.fastModel)    // small-brain model; null clears
   if (data.nativeFastMode !== undefined) push('native_fast_mode', data.nativeFastMode)
+  if (data.engine !== undefined)       push('engine', data.engine)
+  if (data.engineInherit !== undefined) push('engine_inherit', data.engineInherit)
   if (data.tools !== undefined)        push('tools', JSON.stringify(data.tools))
   if (sets.length === 0) { res.status(400).json({ error: 'nothing to update' }); return }
   params.push(id, tenant)
