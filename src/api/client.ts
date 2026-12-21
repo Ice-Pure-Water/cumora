@@ -644,6 +644,14 @@ interface MeResponse {
   serverCapabilities: ServerCapabilities
 }
 
+export interface ApiModelDirectory {
+  configured: boolean
+  providerName: string | null
+  models: { agent: string; support: string; compaction: string; image: string; embedding: string }
+  catalogModels: string[]
+  combinations: Array<{ id: string; name: string; models: { agent: string; support: string; compaction: string } }>
+}
+
 export interface ServerCapabilities {
   /** Whether the server can send outbound invitation / welcome emails.
    *  Driven by EMAIL_DOMAIN being set on the server. The invite modal
@@ -936,6 +944,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ ...input, displayName: input.displayName ?? null, inviteToken: input.inviteToken ?? null }),
     }),
+  getModelDirectory: () => http<ApiModelDirectory>('/model-directory'),
   authChangePassword: (input: { currentPassword: string; newPassword: string }) =>
     http<{ token: string; user: { id: string; email: string; displayName: string; isAdmin: boolean }; companyId: string | null }>('/auth/password', {
       method: 'POST',

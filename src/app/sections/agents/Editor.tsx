@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react'
-import { api } from '@/api/client'
+import { api, type ApiModelDirectory } from '@/api/client'
 import { fastModeAvailable } from '@/lib/agent-fast-mode'
 import { catalogTrust, engineModelChoices, resolveModelLabel, resolveUnlistedModelOption } from '@/lib/engine-model-choices'
 import { engineLabel } from '@/lib/engines'
@@ -114,6 +114,7 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
   const [providerProfile, setProviderProfile] = useState(agent?.providerProfile ?? '')
   const [model, setModel] = useState(agent?.model ?? '')
   const [fastModel, setFastModel] = useState(agent?.fastModel ?? '')
+  const [serverDirectory, setServerDirectory] = useState<ApiModelDirectory | null>(null)
   const [nativeFastMode, setNativeFastMode] = useState(agent?.nativeFastMode ?? false)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
@@ -172,7 +173,18 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
     const pinnedLabel = pinned ? resolveModelLabel(catalog, pinned) : null
     return pinnedLabel ? [{ ...options[0], hint: pinnedLabel }, ...options.slice(1)] : options
   }
-  const catalogNotice = !isByoa ? null
+  const serverModelOptions = serverDirectory ? [
+    ...(serverDirectory.models.agent ? [{ value: serverDirectory.models.agent, label: serverDirectory.models.agent, hint: t('agent.serverDefaultModel') }] : []),
+    ...serverDirectory.catalogModels.map((id) => ({ value: id, label: id })),
+    ...serverDirectory.combinations.map((entry) => ({
+      value: `combo:${entry.id}`,
+      label: t('agent.modelCombinationOption', { name: entry.name }),
+      hint: entry.models.agent,
+    })),
+  ].filter((option, index, all) => all.findIndex((item) => item.value === option.value) === index) : []
+  const catalogNotice = selected?.kind === 'server'
+    ? serverDirectory?.configured ? t('agent.modelHintServerDirectory') : t('agent.modelHintServerUnconfigured')
+    : !isByoa ? null
     : catalog?.stale ? t('agent.modelCatalogStale')
       : trust === 'guessed' ? t('agent.modelCatalogGuessed')
         : trust === 'unverified' ? t('agent.modelCatalogUnverified')
@@ -197,6 +209,15 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
   }, [busy, firing, dirty])
 
   useEffect(() => { void useComputers.getState().refresh() }, [])
+  useEffect(() => {
+    if (selected?.kind !== 'server') {
+      setServerDirectory(null)
+      return
+    }
+    let live = true
+    void api.getModelDirectory().then((directory) => { if (live) setServerDirectory(directory) }).catch(() => { if (live) setServerDirectory(null) })
+    return () => { live = false }
+  }, [selected?.kind])
   useEffect(() => {
     if (!agent || engineTouched.current) return
     const host = agent.computerId ? computersById[agent.computerId] : undefined
@@ -534,14 +555,14 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
           label={isByoa ? t('agent.modelLabelByoa') : t('agent.modelLabel')}
           hint={isByoa ? [t('agent.modelHintByoaCatalog'), catalogNotice].filter(Boolean).join(' ') : t('agent.modelHintCloud')}
         >
-          {isByoa ? (
+          {isByoa || selected?.kind === 'server' ? (
             <Combobox
-              label={t('agent.modelLabelByoa')}
+              label={t(isByoa ? 'agent.modelLabelByoa' : 'agent.modelLabel')}
               value={model}
               onChange={edit(setModel)}
-              options={choices('big')}
+              options={isByoa ? choices('big') : serverModelOptions}
               searchPlaceholder={t('agent.searchModels')}
-              allowCustom={custom}
+              allowCustom
               customLabel={(m) => t('agent.useCustomModel', { model: m })}
               unlistedOption={(m) => resolveUnlistedModelOption(catalog, m)}
             />
