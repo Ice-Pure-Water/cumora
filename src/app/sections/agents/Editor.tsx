@@ -136,13 +136,10 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
     set(v)
   }
 
-  const managedExecutionEnabled = useAuth((s) => s.serverCapabilities?.managedExecution ?? true)
   const computersById = useComputers((s) => s.byId)
   const computers = useMemo(() => Object.values(computersById)
     .sort((a, b) => (a.kind === 'server' ? 0 : 1) - (b.kind === 'server' ? 0 : 1) || a.name.localeCompare(b.name)), [computersById])
-  const server = computers.find((c) => c.kind === 'server')
-  const firstLocal = computers.find((c) => c.kind !== 'server')
-  const defaultComputerId = managedExecutionEnabled ? server?.id : firstLocal?.id
+  const defaultComputerId = undefined
   const [computerId, setComputerId] = useState(agent?.computerId ?? defaultComputerId ?? '')
   const [engineChoice, setEngineChoice] = useState(() => initialEngineChoice(agent, agent?.computerId ? computersById[agent.computerId] : undefined))
   const engineTouched = useRef(false)
@@ -224,16 +221,10 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
     if (host) setEngineChoice(initialEngineChoice(agent, host))
   }, [agent, computersById])
   useEffect(() => {
-    if (!managedExecutionEnabled && selected?.kind === 'server') {
-      setComputerId(firstLocal?.id ?? '')
-      setEngineChoice(INHERIT_ENGINE)
-      clearModelPins()
-      return
-    }
     if (computerId || !defaultComputerId) return
     setComputerId(defaultComputerId)
     setEngineChoice(INHERIT_ENGINE)
-  }, [managedExecutionEnabled, selected?.kind, firstLocal?.id, defaultComputerId, computerId])
+  }, [defaultComputerId, computerId])
   useEffect(() => {
     setRepair({ code: null, error: null })
     if (!offline || !selected) return
@@ -316,7 +307,7 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
       const plan = savePlan(agent, {
         name, role, systemPrompt, bio, tools, avatarBg, avatarUrl, model, fastModel, providerProfile, engineChoice, computerId,
         nativeFastMode: showFastMode && fastModeSupported && nativeFastMode,
-      }, computersById, server?.id, requestId)
+      }, computersById, undefined, requestId)
       const rejected = (engine: EngineId) => new Error(t('agent.enginePinRejected', { engine: engineLabel(engine) }))
       let id: string
       if (plan.kind === 'create') {
@@ -389,7 +380,7 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
   const hostIcon = (kind: string) => (kind === 'server' ? <IServer /> : kind === 'vps' ? <IServer /> : <IComputer />)
   const computerChoices: Choice[] = [
     { key: '', icon: <IComputer />, label: t('agent.runsOnUnassigned') },
-    ...computers.filter((c) => managedExecutionEnabled || c.kind !== 'server').map((c) => ({
+    ...computers.map((c) => ({
       key: c.id,
       icon: hostIcon(c.kind),
       label: c.kind !== 'server' && c.status !== 'online' ? `${c.name} ${t('agent.offlineSuffix')}` : c.name,

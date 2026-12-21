@@ -18,6 +18,9 @@ import { Router, type Request, type Response, type NextFunction } from 'express'
 import { pool } from '../db/pool.js'
 import { gravatarUrlForEmail, type AuthedRequest } from '../auth.js'
 import {
+  fetchServerModelCatalog, publicServerModelSettings, saveServerModelSettings, testServerProviderConnection,
+} from '../model-config.js'
+import {
   requireAdmin, HttpError,
   getSettings, setSetting, type AppSettings,
   listWaitlist, approveWaitlist, rejectWaitlist,
@@ -93,6 +96,27 @@ adminRouter.put('/settings', safe(async (req, res) => {
   if (updates.length === 0) throw new HttpError(400, 'no settings to update')
   for (const [k, v] of updates) await setSetting(k, v, uid)
   res.json(await getSettings())
+}))
+
+adminRouter.get('/models', safe(async (req, res) => {
+  await requireAdmin(req)
+  res.json(await publicServerModelSettings())
+}))
+
+adminRouter.put('/models', safe(async (req, res) => {
+  const uid = await requireAdmin(req)
+  res.json(await saveServerModelSettings({ ...req.body, updatedBy: uid }))
+}))
+
+adminRouter.post('/models/catalog', safe(async (req, res) => {
+  const uid = await requireAdmin(req)
+  const models = await fetchServerModelCatalog({ ...req.body, updatedBy: uid })
+  res.json({ models })
+}))
+
+adminRouter.post('/models/test', safe(async (req, res) => {
+  await requireAdmin(req)
+  res.json(await testServerProviderConnection())
 }))
 
 /* ============== Users ============== */

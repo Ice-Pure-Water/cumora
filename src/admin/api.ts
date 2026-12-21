@@ -110,6 +110,29 @@ export interface AdminSettings {
   signups_paused: boolean
 }
 
+export interface AdminModelSettings {
+  providerType: 'openai-compatible' | 'magpie'
+  providerName: string
+  baseUrl: string
+  models: { agent: string; support: string; compaction: string; image: string; embedding: string }
+  apiKeyConfigured: boolean
+  apiKeySource: 'database' | 'none'
+  source: 'directory' | 'none'
+  activeProviderId: string | null
+  providers: Array<{
+    id: string
+    providerType: 'openai-compatible' | 'magpie'
+    providerName: string
+    baseUrl: string
+    catalogModels: string[]
+    combinations: Array<{ id: string; name: string; models: { agent: string; support: string; compaction: string } }>
+    models: { agent: string; support: string; compaction: string; image: string; embedding: string }
+    apiKeyConfigured: boolean
+    apiKeySource: 'database' | 'none'
+  }>
+  combinations: Array<{ id: string; name: string; models: { agent: string; support: string; compaction: string } }>
+}
+
 export interface AdminStats {
   users: { total: number; admins: number; tiers: { free: number; pro: number; max: number } }
   waitlist: { pending: number; approved: number; rejected: number }
@@ -302,6 +325,12 @@ export const adminApi = {
   settings: () => http<AdminSettings>('/settings'),
   setSettings: (patch: Partial<AdminSettings>) =>
     http<AdminSettings>('/settings', { method: 'PUT', body: JSON.stringify(patch) }),
+  models: () => http<AdminModelSettings>('/models'),
+  saveModels: (input: Record<string, unknown>) =>
+    http<AdminModelSettings>('/models', { method: 'PUT', body: JSON.stringify(input) }),
+  loadModelCatalog: (input: Record<string, unknown>) =>
+    http<{ models: string[] }>('/models/catalog', { method: 'POST', body: JSON.stringify(input) }),
+  testModels: () => http<{ ok: true; detail: string }>('/models/test', { method: 'POST' }),
 
   listUsers: (params: { q?: string; tier?: Tier | ''; limit?: number; offset?: number } = {}) => {
     const qs = new URLSearchParams()
