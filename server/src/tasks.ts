@@ -28,6 +28,7 @@ async function claimServerSegment(): Promise<{
       `SELECT s.id, s.task_id, s.company_id, s.bot_id, s.engine, s.model
          FROM task_segments s
         WHERE s.status = 'queued'
+          AND s.kind = 'agent'
           AND s.resource_id = 'server:managed'
         ORDER BY s.created_at
         LIMIT 1
@@ -118,7 +119,7 @@ async function resolveUnavailableSegmentResources(): Promise<number> {
   }>(
     `SELECT id, company_id, bot_id, resource_id, engine, model, input_context
        FROM task_segments
-      WHERE status = 'queued' AND resource_id IS NOT NULL
+      WHERE status = 'queued' AND resource_id IS NOT NULL AND kind = 'agent'
       ORDER BY created_at
       LIMIT 50`,
   )

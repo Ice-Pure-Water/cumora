@@ -679,9 +679,9 @@ async function serverFor(companyId: string, id: string): Promise<Server> {
   return server
 }
 
-async function roomMember(companyId: string, participantId: string, room: string, notFoundMsg = 'coding room not found'): Promise<{ kind: string }> {
-  const { rows: [row] } = await pool.query<{ kind: string }>(
-    `SELECT c.kind FROM conversation_members cm
+async function roomMember(companyId: string, participantId: string, room: string, notFoundMsg = 'coding room not found'): Promise<{ kind: string; project_id?: string | null }> {
+  const { rows: [row] } = await pool.query<{ kind: string; project_id: string | null }>(
+    `SELECT c.kind, c.project_id FROM conversation_members cm
        JOIN participants p ON p.id = cm.participant_id AND p.company_id = cm.company_id AND p.departed_at IS NULL
        JOIN conversations c ON c.id = cm.conversation_id AND c.company_id = cm.company_id
       WHERE cm.company_id = $1 AND cm.participant_id = $2 AND cm.conversation_id = $3`,
@@ -942,7 +942,7 @@ function codingTitleFromPrompt(prompt: string): string {
   return firstLine.length <= 160 ? firstLine : `${firstLine.slice(0, 157)}...`
 }
 
-async function launch(actor: Agent, room: string, options: { project?: string; title?: string; prompt: string; engine?: string; model?: string; server?: string; computer?: string }) {
+async function launch(actor: Agent, room: string, options: { project?: string; title?: string; prompt: string; engine?: string; model?: string; server?: string; computer?: string; requesterUserId?: string | null }) {
   // Verify room membership and room kind BEFORE contacting external T3 servers.
   const convo = await roomMember(actor.companyId, actor.agentId, room)
   if (convo.kind === 'email') throw new HttpError(400, 'coding sessions cannot be launched from email threads')
@@ -1001,6 +1001,30 @@ async function launch(actor: Agent, room: string, options: { project?: string; t
         options.server ? null : host.computer_id, options.server ?? null,
         projectKey, projectBinding, repoUrl,
         redact(options.title?.trim() || codingTitleFromPrompt(options.prompt)), engine, options.model?.trim() || null, options.server ? null : `cumora/${sessionId}`,
+      ],
+    )
+    // Coding runs on the same Task/Segment model as ordinary works: the legacy
+    // coding_sessions row stays as the worker-facing execution record, while a
+    // Task and a coding Segment mirror it for unified visibility and control.
+    const taskId = `task-${randomUUID()}`
+    const codingResource = options.server ? `server:${options.server}` : `computer:${host.computer_id}`
+    await client.query(
+      `INSERT INTO tasks(id,company_id,conversation_id,project_id,primary_bot_id,requester_user_id,coding_session_id,execution_plan,delivery_target)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb)`,
+      [
+        taskId, actor.companyId, room, convo.project_id ?? null, actor.agentId,
+        options.requesterUserId ?? null, sessionId,
+        JSON.stringify({ profiles: [{ botId: actor.agentId, resourceId: codingResource, engine: engine ?? null, model: options.model?.trim() || null }] }),
+        JSON.stringify({ conversationId: room, codingSessionId: sessionId }),
+      ],
+    )
+    await client.query(
+      `INSERT INTO task_segments(id,task_id,company_id,bot_id,resource_id,engine,model,kind,input_context)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,'coding',$8::jsonb)`,
+      [
+        `segment-${randomUUID()}`, taskId, actor.companyId, actor.agentId, codingResource,
+        engine ?? null, options.model?.trim() || null,
+        JSON.stringify({ conversationId: room, codingSessionId: sessionId, projectKey, repoUrl }),
       ],
     )
     return queue(client, s, { kind: 'launch', prompt: options.prompt })
@@ -2076,6 +2100,27 @@ async function finishWork(
       command, recentOutput, terminal, exitReason, stderr, activityAt, keepCleanupReason, endReason,
     ],
   )
+  // Mirror the result back into the unified Task/Segment model when a Coding
+  // launch created one. The worker-facing coding_sessions row stays the source
+  // of truth for the daemon; this keeps visibility and control in one place.
+  if (standing === 'completed' || standing === 'failed' || standing === 'closed') {
+    const { rowCount } = await client.query(
+      `UPDATE task_segments ts
+          SET status = $2, result = $3::jsonb, error = $4, finished_at = now(), updated_at = now()
+         FROM tasks t
+        WHERE ts.task_id = t.id AND t.coding_session_id = $1 AND t.company_id = $5`,
+      [s.id, standing === 'closed' ? 'completed' : standing, JSON.stringify({ ok: result.ok, detail: redact(result.detail) }), result.ok ? null : (result.exitReason ?? 'coding failed'), s.company_id],
+    )
+    if (rowCount && rowCount > 0) {
+      await client.query(
+        `UPDATE tasks t
+            SET status = $2, updated_at = now(),
+                finished_at = now()
+          WHERE t.coding_session_id = $1 AND t.company_id = $3`,
+        [s.id, standing === 'closed' ? 'completed' : standing, s.company_id],
+      )
+    }
+  }
   await change(client, s)
 }
 
@@ -2761,6 +2806,7 @@ export function registerCodingRoutes(api: Router, auth: {
            JOIN tasks t ON t.id = s.task_id AND t.company_id = s.company_id
            JOIN participants p ON p.id = s.bot_id AND p.company_id = s.company_id
           WHERE s.company_id = $1 AND s.status = 'queued'
+            AND s.kind = 'agent'
             AND (s.resource_id IS NULL OR s.resource_id = $2)
             AND (s.engine IS NULL OR s.engine = ANY($3::text[]))
             AND (
@@ -2844,7 +2890,7 @@ export function registerCodingRoutes(api: Router, auth: {
     return res.json(await listProjects({ companyId, agentId }, String(req.params.id)))
   })
   api.post('/conversations/:id/coding/launch', async (req: AuthRequest, res: Response) => {
-    const { companyId } = await auth.requireCompanyRole(req)
+    const { companyId, userId } = await auth.requireCompanyRole(req)
     const body = (req.body ?? {}) as Record<string, unknown>
     const project = body.project === undefined || body.project === null || body.project === '' ? undefined : lineField(body.project, 512, 'project')
     const prompt = body.prompt === undefined || body.prompt === null || body.prompt === ''
@@ -2862,7 +2908,7 @@ export function registerCodingRoutes(api: Router, auth: {
     if (isServerEngine && !server) throw new HttpError(409, 'no Server coding provider is configured')
     const computer = computerMatch ? lineField(computerMatch[1], 128, 'computerId') : undefined
     const engine = isServerEngine ? undefined : lineField(computerMatch?.[2] ?? requestedEngine ?? '', 64, 'engine')
-    res.status(201).json(await launch({ companyId, agentId }, String(req.params.id), { project, prompt, model, engine, server, computer }))
+    res.status(201).json(await launch({ companyId, agentId }, String(req.params.id), { project, prompt, model, engine, server, computer, requesterUserId: userId }))
   })
   api.get('/coding/sessions/:id', async (req: AuthRequest, res: Response) => {
     const { companyId, userId } = await auth.requireCompany(req)
