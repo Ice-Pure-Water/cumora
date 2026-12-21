@@ -21,6 +21,7 @@ const LOCAL_WORKSPACE_ID_KEY = 'cumora.localWorkspaceId.v1'
 const ACTIVE_ORIGIN_KEY = 'cumora.serverUrl'
 const AUTH_TOKEN_KEY = 'cumora.auth.token'
 const SERVER_TOKEN_PREFIX = 'cumora.auth.token.server:'
+const LOCAL_PROJECT_PATH_PREFIX = 'cumora.local.project-path:'
 export const DEFAULT_LOCAL_SERVER_ORIGIN = 'http://localhost:5181'
 
 function browserStorage(): Storage | null {
@@ -162,6 +163,22 @@ export function ensureLocalWorkspaceId(): string | null {
 
 export function getLocalWorkspaceId(): string | null {
   return browserStorage()?.getItem(LOCAL_WORKSPACE_ID_KEY) ?? null
+}
+
+/** The desktop project's local file root is scoped to the active Server. */
+export function getLocalProjectPath(serverOrigin: string): string | null {
+  return browserStorage()?.getItem(`${LOCAL_PROJECT_PATH_PREFIX}${encodeURIComponent(normalizeServerOrigin(serverOrigin))}`) ?? null
+}
+
+export function setLocalProjectPath(serverOrigin: string, path: string): void {
+  const storage = browserStorage()
+  if (!storage) return
+  const value = path.trim()
+  if (!value) {
+    storage.removeItem(`${LOCAL_PROJECT_PATH_PREFIX}${encodeURIComponent(normalizeServerOrigin(serverOrigin))}`)
+    return
+  }
+  storage.setItem(`${LOCAL_PROJECT_PATH_PREFIX}${encodeURIComponent(normalizeServerOrigin(serverOrigin))}`, value)
 }
 
 export function normalizeServerOrigin(input: string): string {

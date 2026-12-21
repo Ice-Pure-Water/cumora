@@ -25,6 +25,9 @@ contextBridge.exposeInMainWorld('cumora', {
     setAutoStart: (enabled) => ipcRenderer.invoke('computer:set-auto-start', enabled),
   },
 
+  project: {
+    chooseDirectory: () => ipcRenderer.invoke('project:choose-directory'),
+  },
   server: {
     defaults: () => ipcRenderer.invoke('server:defaults'),
     probe: (config) => ipcRenderer.invoke('server:probe', config),

@@ -41,6 +41,9 @@ interface CumoraBridge {
     setActiveServer: (origin: string) => Promise<{ ok: boolean; code?: string }>
     setAutoStart: (enabled: boolean) => Promise<{ ok: boolean; autoStart?: boolean; code?: string }>
   }
+  project?: {
+    chooseDirectory: () => Promise<{ canceled: boolean; path?: string }>
+  }
   server?: {
     defaults: () => Promise<LocalServerDefaults>
     probe: (config: { databaseUrl?: string; redisUrl?: string }) => Promise<LocalDependencyProbe>

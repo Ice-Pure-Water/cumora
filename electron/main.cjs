@@ -1,5 +1,5 @@
 /* eslint-env node */
-const { app, BrowserWindow, Tray, Menu, nativeImage, shell, nativeTheme, screen, ipcMain, globalShortcut, protocol, net, clipboard } = require('electron')
+const { app, BrowserWindow, Tray, Menu, nativeImage, shell, nativeTheme, screen, ipcMain, globalShortcut, protocol, net, clipboard, dialog } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs')
 const http = require('node:http')
@@ -1525,6 +1525,14 @@ function assertMainRenderer(event) {
     throw new Error('local Server controls are only available to the main window')
   }
 }
+
+ipcMain.handle('project:choose-directory', async (event) => {
+  const result = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), {
+    title: 'Choose local project folder',
+    properties: ['openDirectory', 'createDirectory'],
+  })
+  return { canceled: result.canceled, path: result.filePaths[0] }
+})
 
 ipcMain.handle('server:defaults', (event) => {
   assertMainRenderer(event)

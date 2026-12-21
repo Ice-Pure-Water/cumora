@@ -1,7 +1,9 @@
 /** Projects: named, tinted bundles of related rooms. */
 import { memo, useCallback, useEffect, useMemo, useState } from 'react'
-import { api, type ApiProject } from '@/api/client'
+import { api, getServerOrigin, type ApiProject } from '@/api/client'
+import { getLocalProjectPath, setLocalProjectPath } from '@/lib/server-setup'
 import { useT } from '@/lib/i18n'
+import { isElectron } from '@/lib/runtime'
 import { haptic } from '../../haptics'
 import type { Route } from '../../router'
 import { Dialog, Spinner } from '../../ui/primitives'
@@ -25,6 +27,38 @@ const ProjectRow = memo(function ProjectRow({ p, onArchive }: { p: ApiProject; o
     </Row>
   )
 })
+
+function LocalProjectRoot() {
+  const t = useT()
+  const origin = getServerOrigin() || location.origin
+  const [path, setPath] = useState(() => getLocalProjectPath(origin) ?? '')
+  const [error, setError] = useState<string | null>(null)
+  const choose = async () => {
+    setError(null)
+    if (!isElectron || !window.cumora?.project) {
+      setError(t('me.projects.localPathUnavailable'))
+      return
+    }
+    const result = await window.cumora.project.chooseDirectory()
+    if (result.canceled || !result.path) return
+    setLocalProjectPath(origin, result.path)
+    setPath(result.path)
+  }
+  return (
+    <List>
+      <Row
+        find={false}
+        label={t('me.projects.localPath')}
+        hint={path || t('me.projects.localPathHint')}
+      >
+        <button type="button" className="nx-me-btn" onClick={() => void choose()}>
+          {t('me.projects.chooseLocalPath')}
+        </button>
+      </Row>
+      {error && <ErrorLine message={error} />}
+    </List>
+  )
+}
 
 function NewProjectForm({ onCreated }: { onCreated: () => Promise<void> }) {
   const t = useT()
@@ -107,6 +141,7 @@ export function ProjectsPage({ route }: { route: Route }) {
   return (
     <>
       <p className="nx-me-intro">{t('me.projects.intro')}</p>
+      <LocalProjectRoot />
       <div className="nx-me-acts nx-me-acts--start">
         <button type="button" className="nx-me-btn nx-me-btn--primary" onClick={() => openSheet(route, 'new-project')}>
           <IPlus />
