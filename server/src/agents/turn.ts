@@ -105,6 +105,7 @@ interface InboxRow {
   body: string
   kind: string
   sequence: number
+  execution_plan?: unknown | null
   created_at: string
   attachment: InboxAttachment | null
   attachments?: InboxAttachment[]
@@ -2200,6 +2201,15 @@ If something is genuinely worth initiating, use the normal Cumora tools: dm, rep
 
 ${renderedConversationContext}`
 
+  const taskExecutionNote = inbox.flatMap((message) => {
+    const plan = message.execution_plan
+    if (!plan || typeof plan !== 'object' || Array.isArray(plan)) return []
+    const profiles = (plan as { profiles?: unknown }).profiles
+    if (!Array.isArray(profiles)) return []
+    return profiles.filter((profile): profile is Record<string, unknown> =>
+      !!profile && typeof profile === 'object' && !Array.isArray(profile) && profile.botId === agentId,
+    ).map((profile) => `Task execution preference: resource=${String(profile.resourceId ?? 'default')}, engine=${String(profile.engine ?? 'default')}, model=${String(profile.model ?? 'default')}`)
+  })
   const wakePrompt = `Now: ${nowStr}. (When asked "what time is it", report this — every timestamp below is rendered in the same local timezone.)
 
 What you remember (your private cross-conversation notes — these are part of you, treat them as your beliefs and commitments):
@@ -2213,7 +2223,7 @@ ${skillsIndex.length === 0
   ? '  (no skills installed yet)'
   : skillsIndex.map((s) => `  - ${s.name} — ${s.description}`).join('\n')}
 
-${triageNote ? `Triage note:\n${triageNote}\n\n` : ''}${peerWorkBlock}${wakeContext}
+${triageNote ? `Triage note:\n${triageNote}\n\n` : ''}${taskExecutionNote.length ? `${taskExecutionNote.join('\n')}\n\n` : ''}${peerWorkBlock}${wakeContext}
 
 Now decide — like a real teammate would. World actions use bash(); turn state uses set_turn_status():
   bash("cumora glance <convo_id>")                       — peek at the latest messages + who else is currently composing in this convo. Use this RIGHT BEFORE replying to a 📣 broadcast — peers may have just posted while you were thinking.

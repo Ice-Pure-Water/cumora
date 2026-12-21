@@ -72,6 +72,7 @@ export interface InboxRow {
   body: string
   kind: string
   sequence: number
+  execution_plan?: unknown | null
   created_at: string
   attachment: InboxAttachment | null
   /** Canonical ordered list. `attachment` remains the first-entry projection

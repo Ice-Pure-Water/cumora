@@ -190,7 +190,7 @@ export class InProcRuntimeClient implements AgentRuntimeClient {
           co.conversation_title, co.conversation_kind, co.conversation_topic,
           co.project_id, co.project_name,
           m.author_id, p.kind AS author_kind, COALESCE(p.name, m.author_id) AS author_name,
-          m.body, m.kind, m.sequence, m.created_at,
+          m.body, m.kind, m.sequence, m.execution_plan, m.created_at,
           COALESCE(m.attachments, CASE WHEN m.attachment IS NULL THEN '[]'::jsonb
                                       ELSE jsonb_build_array(m.attachment) END) AS attachments,
           COALESCE(m.attachments->0, m.attachment) AS attachment,
