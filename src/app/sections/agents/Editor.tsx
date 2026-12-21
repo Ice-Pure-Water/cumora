@@ -13,9 +13,8 @@ import { haptic } from '../../haptics'
 import { Avatar } from '../../ui/Avatar'
 import { Combobox } from '../../ui/Combobox'
 import { Menu, Spinner, useMenu } from '../../ui/primitives'
-import { ICheck, IChevronDown, IComputer, IExit, IFullscreen, IFullscreenExit, ISpark, IServer } from '../../ui/icons'
-import { pairCommand } from '../me/computerOps'
-import { CopyCode, errorText, ErrorLine, Pending } from '../me/parts'
+import { ICheck, IChevronDown, IExit, IFullscreen, IFullscreenExit, ISpark } from '../../ui/icons'
+import { errorText } from '../me/parts'
 import { INHERIT_ENGINE, initialEngineChoice, isFormDirty, savePlan, type LeaveGuard } from './model'
 import './agents.css'
 
@@ -128,7 +127,6 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
   const [firingConfirm, setFiringConfirm] = useState(false)
   const [firing, setFiring] = useState(false)
   const [fireError, setFireError] = useState<string | null>(null)
-  const [repair, setRepair] = useState<{ code: string | null; error: string | null }>({ code: null, error: null })
   const [requestId] = useState(newRequestId)
   const fireRef = useRef<HTMLDivElement>(null)
   const edit = <V,>(set: (v: V) => void) => (v: V) => {
@@ -143,19 +141,31 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
   const [computerId, setComputerId] = useState(agent?.computerId ?? defaultComputerId ?? '')
   const [engineChoice, setEngineChoice] = useState(() => initialEngineChoice(agent, agent?.computerId ? computersById[agent.computerId] : undefined))
   const engineTouched = useRef(false)
-  const selected = computerId ? computersById[computerId] : undefined
-  const isByoa = !!selected && selected.kind !== 'server'
-  const advertised: EngineId[] = selected?.availableEngines.length ? selected.availableEngines : ['claude']
-  const engineId = (engineChoice !== INHERIT_ENGINE ? engineChoice : selected?.availableEngines[0] ?? 'claude') as EngineId
-  const offline = isByoa && selected.status !== 'online'
-  const detected = selected?.detectedEngines?.find((e) => e.id === engineId)
+  // Legacy Computer assignment stays read-only during the migration. A Bot's
+  // execution preference comes from the Resource Catalog: the user's own
+  // online local Computer first, then any online local/VPS Computer, then the
+  // Server Resource. The editor never changes where a Bot is placed.
+  const legacySelected = computerId ? computersById[computerId] : undefined
+  const localCandidates = computers.filter((c) => c.kind !== 'server' && c.status === 'online')
+  const serverComputer = computers.find((c) => c.kind === 'server')
+  const preferenceHost = legacySelected ?? localCandidates[0] ?? serverComputer
+  const engineChoicesList = [...new Set(['managed', ...localCandidates.flatMap((c) => c.availableEngines)])] as EngineId[]
+  const advertised: EngineId[] = preferenceHost?.availableEngines.length
+    ? preferenceHost.availableEngines
+    : (engineChoicesList.includes('codex') ? ['codex'] : engineChoicesList)
+  const engineId = (engineChoice !== INHERIT_ENGINE ? engineChoice : (engineChoicesList.includes('managed') && !localCandidates.length ? 'managed' : advertised[0] ?? 'claude')) as EngineId
+  // The model catalog follows the selected engine, not the legacy placement:
+  // Server models for the managed engine, a detected local catalog otherwise.
+  const isByoa = engineId !== 'managed'
+  const catalogHost = engineId === 'managed' ? serverComputer : (localCandidates.find((c) => c.availableEngines.includes(engineId)) ?? localCandidates[0])
+  const detected = catalogHost?.detectedEngines?.find((e) => e.id === engineId)
   const profiles = detected?.providerProfiles ?? []
   const profile = profiles.find((p) => p.id === providerProfile)
   const catalog = providerProfile ? {
     models: [], defaultModel: profile?.model, defaultFastModel: profile?.fastModel,
     supportsCustom: true, fastModelScope: 'agent' as const, stale: false,
   } : detected?.modelCatalog
-  const engineDefaults = providerProfile ? undefined : selected?.engineDefaults?.[engineId]
+  const engineDefaults = providerProfile ? undefined : catalogHost?.engineDefaults?.[engineId]
   const trust = isByoa ? catalogTrust(catalog) : 'missing'
   const showFastMode = isByoa && (engineId === 'codex' || engineId === 'claude')
   const fastModeSupported = fastModeAvailable({ engine: engineId, model, engineDefault: engineDefaults?.model, catalog })
@@ -179,7 +189,7 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
       hint: entry.models.agent,
     })),
   ].filter((option, index, all) => all.findIndex((item) => item.value === option.value) === index) : []
-  const catalogNotice = selected?.kind === 'server'
+  const catalogNotice = engineId === 'managed'
     ? serverDirectory?.configured ? t('agent.modelHintServerDirectory') : t('agent.modelHintServerUnconfigured')
     : !isByoa ? null
     : catalog?.stale ? t('agent.modelCatalogStale')
@@ -207,14 +217,14 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
 
   useEffect(() => { void useComputers.getState().refresh() }, [])
   useEffect(() => {
-    if (selected?.kind !== 'server') {
+    if (!serverComputer) {
       setServerDirectory(null)
       return
     }
     let live = true
     void api.getModelDirectory().then((directory) => { if (live) setServerDirectory(directory) }).catch(() => { if (live) setServerDirectory(null) })
     return () => { live = false }
-  }, [selected?.kind])
+  }, [serverComputer?.id])
   useEffect(() => {
     if (!agent || engineTouched.current) return
     const host = agent.computerId ? computersById[agent.computerId] : undefined
@@ -225,16 +235,6 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
     setComputerId(defaultComputerId)
     setEngineChoice(INHERIT_ENGINE)
   }, [defaultComputerId, computerId])
-  useEffect(() => {
-    setRepair({ code: null, error: null })
-    if (!offline || !selected) return
-    let live = true
-    api.repairComputer(selected.id).then(
-      (r) => { if (live) setRepair({ code: r.code, error: null }) },
-      (e) => { if (live) setRepair({ code: null, error: errorText(e) }) },
-    )
-    return () => { live = false }
-  }, [selected?.id, offline])
   useEffect(() => {
     if (!guard) return
     guard.current = requestLeave
@@ -265,15 +265,6 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
     setModel('')
     setFastModel('')
     setNativeFastMode(false)
-  }
-  const changeComputer = (id: string) => {
-    if (id === computerId) return
-    setPendingLeave(null)
-    engineTouched.current = true
-    setComputerId(id)
-    setProviderProfile('')
-    setEngineChoice(INHERIT_ENGINE)
-    clearModelPins()
   }
   const changeEngine = (choice: string) => {
     if (choice === engineChoice) return
@@ -317,7 +308,7 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
       } else {
         id = plan.id
         await api.updateAgent(id, plan.update)
-        if (plan.assign) {
+        if (plan.assign && plan.assign.computerId && plan.assign.engine) {
           const a = plan.assign
           const out = await api.assignAgentComputer(id, a.computerId, a.engine, a.inherit, a.model, a.fastModel, a.providerProfile, a.nativeFastMode)
           if (plan.pin && out.engine !== plan.pin) throw rejected(plan.pin)
@@ -377,15 +368,6 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
     avatarUrl,
     status: 'avail',
   } as Participant
-  const hostIcon = (kind: string) => (kind === 'server' ? <IServer /> : kind === 'vps' ? <IServer /> : <IComputer />)
-  const computerChoices: Choice[] = [
-    { key: '', icon: <IComputer />, label: t('agent.runsOnUnassigned') },
-    ...computers.map((c) => ({
-      key: c.id,
-      icon: hostIcon(c.kind),
-      label: c.kind !== 'server' && c.status !== 'online' ? `${c.name} ${t('agent.offlineSuffix')}` : c.name,
-    })),
-  ]
 
   return (
     <form
@@ -502,34 +484,17 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
             onChange={(e) => edit(setTools)(e.target.value)}
           />
         </Field>
-        <div className="nx-agents-two">
-          <Field label={t('agent.runsOnLabel')} hint={t('agent.runsOnHint')}>
-            <Pick label={t('agent.runsOnLabel')} value={computerId} choices={computerChoices} onChange={changeComputer} />
-          </Field>
-          {selected && (
-            <Field label={t('agent.engineLabel')} hint={t('agent.engineHint')}>
-              <Pick
-                label={t('agent.engineLabel')}
-                value={selected.kind === 'server' && engineChoice === INHERIT_ENGINE ? advertised[0] ?? '' : engineChoice}
-                onChange={changeEngine}
-                choices={selected.kind === 'server'
-                  ? advertised.map((id) => ({ key: id, label: engineLabel(id) }))
-                  : [
-                    { key: INHERIT_ENGINE, label: t('agent.engineInherit', { engine: engineLabel(advertised[0]) }) },
-                    ...advertised.map((id) => ({ key: id, label: engineLabel(id) })),
-                  ]}
-              />
-            </Field>
-          )}
-        </div>
-        {offline && (
-          <div className="nx-agents-repair">
-            <span>{t('agent.computerOfflineMsg', { name: selected.name })}</span>
-            {repair.error
-              ? <ErrorLine message={repair.error} />
-              : repair.code ? <CopyCode value={pairCommand(repair.code)} /> : <Pending>{t('me.generating')}</Pending>}
-          </div>
-        )}
+        <Field label={t('agent.engineLabel')} hint={t('agent.enginePreferenceHint')}>
+          <Pick
+            label={t('agent.engineLabel')}
+            value={engineChoice !== INHERIT_ENGINE ? engineChoice : (isByoa ? advertised[0] ?? '' : 'managed')}
+            onChange={changeEngine}
+            choices={[
+              ...(isByoa ? [{ key: INHERIT_ENGINE, label: t('agent.engineInherit', { engine: engineLabel(advertised[0]) }) }] : []),
+              ...engineChoicesList.map((id) => ({ key: id, label: engineLabel(id) })),
+            ]}
+          />
+        </Field>
         {isByoa && engineId === 'claude' && (profiles.length > 0 || providerProfile) && (
           <Field label={t('agent.providerLabel')} hint={t('agent.providerHint')}>
             <Pick
@@ -548,7 +513,7 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
           label={isByoa ? t('agent.modelLabelByoa') : t('agent.modelLabel')}
           hint={isByoa ? [t('agent.modelHintByoaCatalog'), catalogNotice].filter(Boolean).join(' ') : t('agent.modelHintCloud')}
         >
-          {isByoa || selected?.kind === 'server' ? (
+          {isByoa || engineId === 'managed' ? (
             <Combobox
               label={t(isByoa ? 'agent.modelLabelByoa' : 'agent.modelLabel')}
               value={model}
