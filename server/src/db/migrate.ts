@@ -80,6 +80,7 @@ import { CODING_SESSION_MODEL_SQL, codingSessionModelChecksum } from './migratio
 import { TASK_EXECUTION_PLAN_SQL, taskExecutionPlanChecksum } from './migrations/0025-task-execution-plan.js'
 import { EXECUTION_RESOURCES_SQL, executionResourcesChecksum } from './migrations/0026-execution-resources.js'
 import { TASKS_AND_SEGMENTS_SQL, tasksAndSegmentsChecksum } from './migrations/0027-tasks-and-segments.js'
+import { PROJECT_CONTEXT_SQL, projectContextChecksum } from './migrations/0028-project-context.js'
 
 /** Frozen data backfill embedded in migration 0001. Exported so its behavior
  * can be exercised against PostgreSQL without replaying the whole migration. */
@@ -2767,6 +2768,12 @@ const VERSIONED_MIGRATIONS: readonly VersionedMigration[] = [
     sourceChecksum: tasksAndSegmentsChecksum(),
     transactional: true,
     up: async (client) => { await client.query(TASKS_AND_SEGMENTS_SQL) },
+  },
+  {
+    ...SCHEMA_MIGRATIONS[27],
+    sourceChecksum: projectContextChecksum(),
+    transactional: true,
+    up: async (client) => { await client.query(PROJECT_CONTEXT_SQL) },
   },
 ]
 

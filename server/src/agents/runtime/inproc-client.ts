@@ -157,6 +157,9 @@ export class InProcRuntimeClient implements AgentRuntimeClient {
          SELECT c.id, c.company_id,
                 c.title AS conversation_title, c.kind AS conversation_kind, c.topic AS conversation_topic,
                 c.project_id, pr.name AS project_name,
+                pr.context_rules AS project_context_rules,
+                pr.context_memory AS project_context_memory,
+                pr.context_task AS project_context_task,
                 COALESCE(cr.last_read_at, '1970-01-01T00:00:00Z'::timestamptz) AS lr_at,
                 COALESCE(cr.last_read_message_id, '') AS lr_id,
                 (current_membership.participant_id IS NOT NULL) AS current_member,
@@ -188,7 +191,7 @@ export class InProcRuntimeClient implements AgentRuntimeClient {
        SELECT
           m.id, m.conversation_id, co.company_id,
           co.conversation_title, co.conversation_kind, co.conversation_topic,
-          co.project_id, co.project_name,
+          co.project_id, co.project_name, co.project_context_rules, co.project_context_memory, co.project_context_task,
           m.author_id, p.kind AS author_kind, COALESCE(p.name, m.author_id) AS author_name,
           m.body, m.kind, m.sequence, m.execution_plan, m.created_at,
           COALESCE(m.attachments, CASE WHEN m.attachment IS NULL THEN '[]'::jsonb
@@ -394,6 +397,9 @@ export class InProcRuntimeClient implements AgentRuntimeClient {
             c.company_id,
             c.title AS conversation_title, c.kind AS conversation_kind, c.topic AS conversation_topic,
             pr.name AS project_name,
+            pr.context_rules AS project_context_rules,
+            pr.context_memory AS project_context_memory,
+            pr.context_task AS project_context_task,
             p.kind AS author_kind,
             COALESCE(p.name, m.author_id) AS author_name,
             COALESCE((SELECT last_read_at FROM last_reads lr WHERE lr.conversation_id = c.id),
@@ -436,7 +442,7 @@ export class InProcRuntimeClient implements AgentRuntimeClient {
             )
        )
        SELECT id, conversation_id, company_id, conversation_title, conversation_kind, conversation_topic,
-              project_name,
+              project_name, project_context_rules, project_context_memory, project_context_task,
               author_id, author_kind, author_name, body, kind, sequence, created_at,
               attachment, attachments,
               quoted_message_id, human_last_read_at,

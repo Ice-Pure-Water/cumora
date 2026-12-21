@@ -283,11 +283,21 @@ export function conversationHeader(row: {
   conversation_title?: string | null
   conversation_topic?: string | null
   project_name?: string | null
+  project_context_rules?: string | null
+  project_context_memory?: string | null
+  project_context_task?: string | null
 }): string {
   const kind = row.conversation_kind ? ` [${row.conversation_kind}]` : ''
   const title = row.conversation_title ? ` "${row.conversation_title}"` : ''
   let head = `# ${row.conversation_id}${kind}${title}`
   if (row.project_name) head += `\n  Project: ${row.project_name}`
+  for (const [label, value] of [
+    ['Project rules', row.project_context_rules],
+    ['Project memory', row.project_context_memory],
+    ['Project default task context', row.project_context_task],
+  ] as const) {
+    if (value?.trim()) head += `\n  ${label}: ${value.trim().slice(0, 1200).replace(/\n/g, ' \n  ')}`
+  }
   if (row.conversation_topic) head += `\n  Topic: ${row.conversation_topic}`
   return head
 }

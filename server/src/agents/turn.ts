@@ -95,6 +95,9 @@ interface InboxRow {
   conversation_topic: string | null
   project_id?: string | null
   project_name?: string | null
+  project_context_rules?: string | null
+  project_context_memory?: string | null
+  project_context_task?: string | null
   author_id: string
   /** Joined from `participants.kind` so the agent prompt can tell a human
    *  message apart from an agent reply without a hardcoded id list. Null
@@ -189,6 +192,9 @@ interface ContextRow extends InboxRow {
   is_self: boolean
   conversation_topic: string | null
   project_name: string | null
+  project_context_rules?: string | null
+  project_context_memory?: string | null
+  project_context_task?: string | null
   reactions: ReactionSummary[]
 }
 
@@ -559,6 +565,15 @@ function renderSystemBody(raw: string): string {
   }
 }
 
+function projectContextBlock(head: Pick<ContextRow, 'project_name' | 'project_context_rules' | 'project_context_memory' | 'project_context_task'>): string[] {
+  const lines: string[] = []
+  if (head.project_name) lines.push(`Project: ${head.project_name}`)
+  if (head.project_context_rules) lines.push(`Project rules:\n${head.project_context_rules.slice(0, 1600)}`)
+  if (head.project_context_memory) lines.push(`Project memory:\n${head.project_context_memory.slice(0, 1600)}`)
+  if (head.project_context_task) lines.push(`Project default task context:\n${head.project_context_task.slice(0, 1200)}`)
+  return lines
+}
+
 function renderContext(
   ctx: ContextRow[],
   unreadCount: number,
@@ -607,9 +622,7 @@ function renderContext(
       header += `  ⚠ no human has spoken in the visible window — only chime in if you have a clear distinct angle`
     }
     lines.push(header)
-    if (head.project_name) {
-      lines.push(`  Project: ${head.project_name}`)
-    }
+    lines.push(...projectContextBlock(head).map((line) => `  ${line.replace(/\n/g, '\n  ')}`))
     if (head.conversation_topic) {
       lines.push(`  Topic: ${head.conversation_topic}`)
     }

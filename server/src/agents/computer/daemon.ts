@@ -615,6 +615,9 @@ interface RuntimeInboxResponse {
     conversation_topic?: string | null
     project_id?: string | null
     project_name?: string | null
+    project_context_rules?: string | null
+    project_context_memory?: string | null
+    project_context_task?: string | null
     author_name?: string
     author_kind?: string
     body?: string
@@ -2889,6 +2892,9 @@ export class AgentRunner {
           conversation_title: row.conversation_title,
           conversation_topic: row.conversation_topic,
           project_name: row.project_name,
+          project_context_rules: row.project_context_rules,
+          project_context_memory: row.project_context_memory,
+          project_context_task: row.project_context_task,
         })
         convo = { head, msgs: [], ids: [] }
         byConvo.set(row.conversation_id, convo)

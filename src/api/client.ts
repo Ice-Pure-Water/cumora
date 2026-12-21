@@ -239,6 +239,9 @@ export interface ApiProject {
   description: string
   color: string | null
   status: 'active' | 'archived'
+  contextRules?: string
+  contextMemory?: string
+  contextTask?: string
   createdAt: string
   archivedAt: string | null
   conversationCount: number
@@ -1032,11 +1035,11 @@ export const api = {
     http<ShippingFeatureDetail>(`/shipping/features/${encodeURIComponent(featureId)}/regressions`, { method: 'POST', body: JSON.stringify(input) }),
   updateShippingRegression: (featureId: string, regressionId: string, input: Record<string, unknown>) =>
     http<ShippingFeatureDetail>(`/shipping/features/${encodeURIComponent(featureId)}/regressions/${encodeURIComponent(regressionId)}`, { method: 'PATCH', body: JSON.stringify(input) }),
-  createProject: (input: { name: string; description?: string; color?: string }) =>
-    http<{ id: string; name: string; description: string; color: string | null; status: string }>('/projects', {
+  createProject: (input: { name: string; description?: string; color?: string; contextRules?: string; contextMemory?: string; contextTask?: string }) =>
+    http<{ id: string; name: string; description: string; color: string | null; status: string; contextRules?: string; contextMemory?: string; contextTask?: string }>('/projects', {
       method: 'POST', body: JSON.stringify(input),
     }),
-  updateProject: (id: string, input: { name?: string; description?: string; color?: string | null }) =>
+  updateProject: (id: string, input: { name?: string; description?: string; color?: string | null; contextRules?: string; contextMemory?: string; contextTask?: string }) =>
     http<{ ok: boolean }>(`/projects/${encodeURIComponent(id)}`, {
       method: 'PUT', body: JSON.stringify(input),
     }),

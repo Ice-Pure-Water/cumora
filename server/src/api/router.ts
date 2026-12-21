@@ -2587,6 +2587,7 @@ api.get('/projects', async (req, res) => {
   const { companyId: tenant } = await requireCompany(req)
   const { rows } = await pool.query(
     `SELECT id, name, description, color, status,
+            context_rules AS "contextRules", context_memory AS "contextMemory", context_task AS "contextTask",
             created_at AS "createdAt", archived_at AS "archivedAt",
             (SELECT COUNT(*)::int FROM conversations WHERE project_id = projects.id) AS "conversationCount"
        FROM projects
@@ -2602,14 +2603,17 @@ api.post('/projects', async (req, res) => {
   const name = String(req.body?.name ?? '').trim().slice(0, 80)
   const description = String(req.body?.description ?? '').slice(0, 1000)
   const color = req.body?.color ? String(req.body.color).slice(0, 200) : null
+  const contextRules = String(req.body?.contextRules ?? '').slice(0, 4000)
+  const contextMemory = String(req.body?.contextMemory ?? '').slice(0, 4000)
+  const contextTask = String(req.body?.contextTask ?? '').slice(0, 4000)
   if (!name) { res.status(400).json({ error: 'name required' }); return }
   const id = `p-${randomUUID().slice(0, 10)}`
   await pool.query(
-    `INSERT INTO projects (id, company_id, name, description, color)
-     VALUES ($1, $2, $3, $4, $5)`,
-    [id, tenant, name, description, color],
+    `INSERT INTO projects (id, company_id, name, description, color, context_rules, context_memory, context_task)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [id, tenant, name, description, color, contextRules, contextMemory, contextTask],
   )
-  res.status(201).json({ id, name, description, color, status: 'active' })
+  res.status(201).json({ id, name, description, color, status: 'active', contextRules, contextMemory, contextTask })
 })
 
 api.put('/projects/:id', async (req, res) => {
@@ -2629,6 +2633,9 @@ api.put('/projects/:id', async (req, res) => {
   if (typeof req.body?.description === 'string') { params.push(req.body.description.slice(0, 1000)); sets.push(`description = $${params.length}`) }
   if (typeof req.body?.color === 'string') { params.push(req.body.color.slice(0, 200)); sets.push(`color = $${params.length}`) }
   if (req.body?.color === null) { params.push(null); sets.push(`color = $${params.length}`) }
+  if (typeof req.body?.contextRules === 'string') { params.push(req.body.contextRules.slice(0, 4000)); sets.push(`context_rules = $${params.length}`) }
+  if (typeof req.body?.contextMemory === 'string') { params.push(req.body.contextMemory.slice(0, 4000)); sets.push(`context_memory = $${params.length}`) }
+  if (typeof req.body?.contextTask === 'string') { params.push(req.body.contextTask.slice(0, 4000)); sets.push(`context_task = $${params.length}`) }
   if (sets.length === 0) { res.status(400).json({ error: 'nothing to update' }); return }
   params.push(id, tenant)
   await pool.query(

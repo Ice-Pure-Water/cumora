@@ -62,6 +62,10 @@ export interface InboxRow {
   conversation_topic: string | null
   /** Optional: conversation's project. Direct chats and unscoped groups
    *  leave these unset so a project-less header stays byte-identical. */
+  /** Optional project context loaded for Task scope without changing Bot identity. */
+  project_context_rules?: string | null
+  project_context_memory?: string | null
+  project_context_task?: string | null
   project_id?: string | null
   project_name?: string | null
   author_id: string

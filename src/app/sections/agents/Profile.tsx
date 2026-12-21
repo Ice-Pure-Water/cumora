@@ -3,7 +3,7 @@ import { engineLabel } from '@/lib/engines'
 import { useT } from '@/lib/i18n'
 import { useMe } from '@/stores/auth'
 import { useParticipants } from '@/stores/participants'
-import type { Computer, Participant } from '@/types'
+import type { Participant } from '@/types'
 import { useAdmin, useCopy } from '../../hooks'
 import type { AgentTab } from '../../router'
 import { Avatar } from '../../ui/Avatar'
@@ -12,7 +12,7 @@ import { ICheck, ICompose, ICopy, IRepeat } from '../../ui/icons'
 import { PrefsGate } from '../me/parts'
 import { useAutonomy } from '../me/trust'
 import { AgentEditor } from './Editor'
-import { agentState, defaultModelLabelOf, engineOf, modelLabelOf, providerLabel, type LeaveGuard } from './model'
+import { agentState, type LeaveGuard } from './model'
 import { LoadError, refreshRoster, StateText, useHost, type AgentActions, type Roster } from './shared'
 import './agents.css'
 
@@ -59,40 +59,27 @@ function Actions({ p, admin, actions }: { p: Participant; admin: boolean; action
   )
 }
 
-function RunsOn({ p, host }: { p: Participant; host: Computer | undefined }) {
+function ExecutionPreferences({ p }: { p: Participant }) {
   const t = useT()
-  const engine = engineOf(p, host)
-  const provider = providerLabel(p, host)
-  const fallback = engine ? defaultModelLabelOf(p, host, engine.id) : null
-  const modelLabel = p.model ? (engine ? modelLabelOf(p, host, engine.id, p.model) : p.model) : null
-  const fastModelLabel = p.fastModel ? (engine ? modelLabelOf(p, host, engine.id, p.fastModel) : p.fastModel) : null
-  const local = host && host.kind !== 'server' && (host.kind as string) !== 'cloud'
+  const engineId = p.providerProfile ? 'claude' : p.engine && p.engine !== 'managed' ? p.engine : null
+  const provider = p.providerProfile ?? null
   return (
-    <Block title={t('agents.runsOn')}>
+    <Block title={t('agents.executionPreferences')}>
       <div className="nx-rows">
-        <Row label={t('agents.computer')}>
-          {host?.name ?? (p.computerId ? t('agents.unknown') : t('agents.unassigned'))}
-          {local && <small data-s={host.status}>{t(`agents.computer.${host.status}`)}</small>}
-        </Row>
         <Row label={t('agents.engine')}>
-          {engine ? engineLabel(engine.id) : t(p.computerId ? 'agents.unknown' : 'agents.unassigned')}
-          {engine?.inherited && <small>{t('agents.followsComputer')}</small>}
+          {engineId ? engineLabel(engineId) : t('agents.followsTask')}
         </Row>
         {provider && <Row label={t('agents.provider')}>{provider}</Row>}
         <Row label={t('agents.model')}>
-          {modelLabel
-            ? modelLabel === p.model ? <span className="nx-mono">{modelLabel}</span> : modelLabel
-            : fallback ? t('agents.modelDefaultIs', { model: fallback }) : t('agents.modelDefault')}
+          {p.model ? <span className="nx-mono">{p.model}</span> : t('agents.followsResource')}
         </Row>
-        {fastModelLabel && (
+        {p.fastModel && (
           <Row label={t('agents.fastModel')}>
-            {fastModelLabel === p.fastModel ? <span className="nx-mono">{fastModelLabel}</span> : fastModelLabel}
+            <span className="nx-mono">{p.fastModel}</span>
           </Row>
         )}
       </div>
-      {local && host.status === 'offline' && (
-        <p className="nx-agents-note">{t('agents.offlineHint', { computer: host.name, name: p.name })}</p>
-      )}
+      <p className="nx-agents-note">{t('agents.executionResourceHint')}</p>
     </Block>
   )
 }
@@ -162,7 +149,7 @@ function ProfileOverview({ p, admin, actions }: { p: Participant; admin: boolean
           {p.systemPrompt && <p className="nx-agents-about" data-quiet={p.bio ? '' : undefined}>{p.systemPrompt}</p>}
         </Block>
       )}
-      {isAgent && <RunsOn p={p} host={host} />}
+      {isAgent && <ExecutionPreferences p={p} />}
       {isAgent && p.tools && p.tools.length > 0 && (
         <Block title={t('agents.tools')}>
           <div className="nx-agents-tools">
