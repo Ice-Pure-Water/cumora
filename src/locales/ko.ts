@@ -398,6 +398,8 @@ export const ko: Record<keyof typeof en, string> = {
   'agent.mcpServersArgs': '인수',
   'agent.mcpServersEnabled': '활성화됨',
   'agent.mcpServersRemove': '삭제',
+  'agent.mcpServersDisabled': '비활성화됨',
+  'agent.mcpServersSecretsOk': '비밀 값 {n}개 설정됨',
   'agent.nativeFastModeLabel': '빠른 모드',
   'agent.nativeFastModeCodexHint': '고른 모델과 추론 강도는 그대로 두고 더 빨리 처리해요. 할당량을 더 쓰거나 비용이 더 들 수 있고, 모델과 계정에 따라 못 쓸 수도 있어요.',
   'agent.nativeFastModeClaudeHint': '고른 모델과 추론 강도는 그대로 두고 더 빨리 처리해요. 지원하는 Opus 모델과 계정 권한이 필요하고, 구독 중이라면 사용량 크레딧에서 차감돼요.',

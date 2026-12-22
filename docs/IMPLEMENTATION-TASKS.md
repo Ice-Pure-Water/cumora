@@ -77,7 +77,7 @@
 - [~] P6.2 Bot-owned MCP servers 已落库（`participants.mcp_servers`），凭据加密、API 掩码、Agent 上下文摘要和 Editor/Profile UI 已完成；workspace/inherited MCP 授权仍需接入。
 - [~] P6.3 Bot-owned 能力标签 `participants.skills` 已落库并由 Agent Editor/Profile 展示；与工作区技能文件分离，workspace/inherited skill 来源仍需统一。
 - [~] P6.4 MCP 密钥加密封存、API 掩码、keep 保留语义已实现；工具健康状态和凭据修复流程仍需接入。
-- [~] P6.5 `participants.who_can_ask`（everyone/admins/owner）已落库和展示，尚未接入 @ 路由鉴权执行。
+- [x] P6.5 `who_can_ask`（everyone/admins/owner）已落库、展示，并在 scheduler 唤醒、消息 Task 创建和 Coding 选择 Bot 三处执行鉴权。
 - [~] P6.6 增加 Bot concurrency policy、quiet policy 和 task inbox：`max_concurrent_segments` 已落库并被本机/Server Claim 采纳，`GET /agents/:id/tasks` task inbox 已上线，`quiet_policy`（normal/quiet/paused）已落库并由 scheduler 唤醒路径执行。
 - [~] P6.7 Bot Settings 已具备身份/模型偏好/工具/能力标签/Who can ask；MCP、Connectors、Notifications 分组仍需接入。
 

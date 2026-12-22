@@ -926,6 +926,8 @@ export const en = {
   'agent.mcpServersArgs': 'Arguments',
   'agent.mcpServersEnabled': 'Enabled',
   'agent.mcpServersRemove': 'Remove',
+  'agent.mcpServersDisabled': 'Disabled',
+  'agent.mcpServersSecretsOk': '{n} secret(s) configured',
   'agent.modelLabel': 'Model',
   'agent.providerLabel': 'Provider',
   'agent.providerHint': 'Uses a profile configured on this computer. Changing providers starts a separate model session.',

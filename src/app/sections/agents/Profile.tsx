@@ -167,13 +167,18 @@ function ProfileOverview({ p, admin, actions }: { p: Participant; admin: boolean
       {isAgent && p.mcpServers && p.mcpServers.length > 0 && (
         <Block title={t('agent.mcpServersLabel')}>
           <div className="nx-rows">
-            {p.mcpServers.map((server) => (
-              <Row key={server.id} label={server.name || server.id}>
-                <span className="nx-mono">
-                  {server.transport === 'http' ? server.url : [server.command, ...(server.args ?? [])].filter(Boolean).join(' ')}
-                </span>
-              </Row>
-            ))}
+            {p.mcpServers.map((server) => {
+              const secrets = server.transport === 'http' ? server.headerNames ?? [] : server.envNames ?? []
+              return (
+                <Row key={server.id} label={server.name || server.id}>
+                  <span className="nx-mono">
+                    {server.transport === 'http' ? server.url : [server.command, ...(server.args ?? [])].filter(Boolean).join(' ')}
+                  </span>
+                  {!server.enabled && <small className="nx-agents-mcp-status">{t('agent.mcpServersDisabled')}</small>}
+                  {server.enabled && secrets.length > 0 && <small className="nx-agents-mcp-status">{t('agent.mcpServersSecretsOk', { n: secrets.length })}</small>}
+                </Row>
+              )
+            })}
           </div>
         </Block>
       )}

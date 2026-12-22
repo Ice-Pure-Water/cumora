@@ -252,6 +252,12 @@ html.nx .nx-dialog__body:has(> .nx-agents-editor) { padding: 0; overflow: hidden
 .nx-agents-check:has(:disabled) .nx-agents-check__text > :first-child { color: var(--muted-foreground); }
 .nx-agents-check__text { display: flex; flex-direction: column; gap: 2px; }
 
+.nx-agents-mcp { display: flex; flex-direction: column; gap: 10px; }
+.nx-agents-mcp__row { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; }
+.nx-agents-mcp__row-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.nx-agents-mcp__add { display: flex; gap: 6px; }
+.nx-agents-mcp-status { margin-left: 6px; color: var(--muted-foreground); font-size: 11px; }
+
 @media (pointer: coarse) {
   .nx-agents-state { font-size: var(--text-body); }
   .nx-agents-range { height: 44px; }

@@ -4785,8 +4785,8 @@ api.post('/conversations/:id/messages', async (req, res) => {
   afterTextMessageCommitted(draft, messageId)
 
   if (executionPlan && executionPlan.profiles.length > 0) {
-    const { rows: members } = await pool.query<{ id: string }>(
-      `SELECT p.id
+    const { rows: members } = await pool.query<{ id: string; who_can_ask: unknown }>(
+      `SELECT p.id, p.who_can_ask
          FROM conversation_members cm
          JOIN participants p ON p.id = cm.participant_id AND p.company_id = cm.company_id
         WHERE cm.conversation_id = $1 AND cm.company_id = $2
@@ -4794,8 +4794,22 @@ api.post('/conversations/:id/messages', async (req, res) => {
           AND p.id = ANY($3::text[])`,
       [id, tenant, executionPlan.profiles.map((profile) => profile.botId)],
     )
-    const allowed = new Set(members.map((member) => member.id))
-    const profiles = executionPlan.profiles.filter((profile) => allowed.has(profile.botId))
+    const memberIds = new Set(members.map((member) => member.id))
+    const requesterRole = (await pool.query<{ role: string }>(
+      `SELECT role FROM company_members WHERE company_id = $1 AND user_id = $2 LIMIT 1`,
+      [tenant, me],
+    )).rows[0]?.role ?? null
+    const policyOk = (memberId: string, whoCanAsk: unknown): boolean => {
+      const raw = whoCanAsk
+      const mode = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as { mode?: unknown }).mode : undefined
+      if (mode === 'owner') return requesterRole === 'owner'
+      if (mode === 'admins') return requesterRole === 'owner' || requesterRole === 'admin'
+      return true
+    }
+    const byPolicy = new Map(members.map((member) => [member.id, member.who_can_ask]))
+    const profiles = executionPlan.profiles.filter((profile) =>
+      memberIds.has(profile.botId) && policyOk(profile.botId, byPolicy.get(profile.botId)),
+    )
     if (profiles.length > 0) {
       const { rows: [convo] } = await pool.query<{ project_id: string | null }>(
         `SELECT project_id FROM conversations WHERE id = $1 AND company_id = $2`,

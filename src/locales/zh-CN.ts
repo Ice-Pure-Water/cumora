@@ -503,6 +503,8 @@ export const zhCN: Record<keyof typeof en, string> = {
   'agent.mcpServersArgs': '参数',
   'agent.mcpServersEnabled': '已启用',
   'agent.mcpServersRemove': '移除',
+  'agent.mcpServersDisabled': '已停用',
+  'agent.mcpServersSecretsOk': '{n} 个凭据已配置',
   'agent.modelLabel': '模型',
   'agent.providerLabel': '模型服务商',
   'agent.providerHint': '使用此电脑上配置的服务商。切换后使用独立的模型会话。',
